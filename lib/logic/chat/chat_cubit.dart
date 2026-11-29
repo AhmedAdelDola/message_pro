@@ -624,8 +624,19 @@ class ChatCubit extends Cubit<ChatState> {
     return result.isRight();
   }
 
-  Future<void> assignAgent(int? agentId, {String? assigneeType}) async {
-    await repo.assignAgent(conversationId, agentId, assigneeType: assigneeType);
+  Future<bool> assignAgent(int? agentId, {String? assigneeType}) async {
+    final result = await repo.assignAgent(
+      conversationId,
+      agentId,
+      assigneeType: assigneeType,
+    );
+    return result.fold(
+      (failure) {
+        emit(state.copyWith(errorMessage: failure.message));
+        return false;
+      },
+      (_) => true,
+    );
   }
 
   Future<void> assignTeam(int? teamId) async {

@@ -255,7 +255,25 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
     });
 
     try {
-      await chatCubit.assignAgent(currentUserId, assigneeType: 'User');
+      final success = await chatCubit.assignAgent(currentUserId, assigneeType: 'User');
+      if (!success) {
+        if (mounted) {
+          setState(() {
+            _isTakingOver = false;
+          });
+          final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isArabic ? 'تعذر تعيين المحادثة لك، حاول مرة أخرى' : 'Failed to assign conversation to you',
+              ),
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
       if (_status.toLowerCase() == 'bot') {
         await chatCubit.toggleStatus('open');
         _status = 'open';
@@ -478,9 +496,10 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
 
   void _showAssigneeSheet() {
     final convCubit = context.read<ConversationCubit>();
+    final chatCubit = context.read<ChatCubit>();
     var agents = List<User>.from(convCubit.state.agents);
 
-    final activeAssignee = _currentAssignee ?? widget.conversation.assignee;
+    final activeAssignee = _currentAssignee;
     final isStatusBot = _status.toLowerCase() == 'bot' || (activeAssignee?.isBot ?? false);
     bool hasFetchedFresh = false;
 
@@ -492,13 +511,13 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
       ),
       builder: (ctx) {
         return StatefulBuilder(
-          builder: (context, setSheetState) {
+          builder: (sheetContext, setSheetState) {
             // Background revalidate ONCE for fresh agents
             if (!hasFetchedFresh) {
               hasFetchedFresh = true;
               convCubit.repo.fetchAssignableAgents(inboxId: widget.conversation.inboxId).then((freshRes) {
                 freshRes.fold((_) {}, (freshList) {
-                  if (freshList.isNotEmpty && mounted) {
+                  if (freshList.isNotEmpty && sheetContext.mounted) {
                     setSheetState(() {
                       agents = freshList;
                     });
@@ -513,10 +532,23 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
               currentAssignee: activeAssignee,
               isStatusBot: isStatusBot,
               onSelect: (agentId, {bool isAi = false, String? assigneeType}) async {
-                final chatCubit = context.read<ChatCubit>();
-
                 if (isAi) {
-                  await chatCubit.assignAgent(agentId, assigneeType: 'AgentBot');
+                  final success = await chatCubit.assignAgent(agentId, assigneeType: 'AgentBot');
+                  if (!success) {
+                    if (mounted) {
+                      final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isArabic ? 'تعذر تعيين الوكيل الذكي' : 'Failed to assign AI agent',
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
+                    return;
+                  }
                   convCubit.loadConversations();
 
                   if (mounted) {
@@ -538,7 +570,22 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
                   }
                 } else {
                   // Human agent or Unassigned
-                  await chatCubit.assignAgent(agentId, assigneeType: agentId != null ? 'User' : null);
+                  final success = await chatCubit.assignAgent(agentId, assigneeType: agentId != null ? 'User' : null);
+                  if (!success) {
+                    if (mounted) {
+                      final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isArabic ? 'تعذر تعيين المسؤول، حاول مرة أخرى' : 'Failed to assign agent',
+                          ),
+                          behavior: SnackBarBehavior.floating,
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
+                    return;
+                  }
 
                   convCubit.loadConversations();
 

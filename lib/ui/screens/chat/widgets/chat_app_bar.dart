@@ -362,7 +362,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   Widget _buildAssigneeButton(BuildContext context, bool isDark) {
-    final activeAssignee = currentAssignee ?? conversation.assignee;
+    final activeAssignee = currentAssignee;
     if (activeAssignee != null) {
       final isBot = activeAssignee.isBot || activeAssignee.assigneeType == 'AgentBot';
       final botEmoji = activeAssignee.emoji ??
