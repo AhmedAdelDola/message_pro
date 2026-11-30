@@ -475,7 +475,7 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                 )
               else
                 Icon(
-                  isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                  Icons.chevron_right_rounded,
                   color: textSecondary,
                   size: 18.r,
                 ),

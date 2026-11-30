@@ -141,7 +141,7 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
         elevation: 0,
         leading: IconButton(
           icon: Icon(
-            isArabic ? Icons.arrow_forward_ios_rounded : Icons.arrow_back_ios_new_rounded,
+            Icons.arrow_back_ios_new_rounded,
             color: textPrimary,
             size: 20,
           ),

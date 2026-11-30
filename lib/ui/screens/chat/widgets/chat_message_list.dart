@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../data/models/conversation.dart';
 import '../../../../data/models/message.dart';
+import '../../../../data/models/scheduled_message.dart';
 import '../../../../data/models/user.dart';
 import 'message_bubble.dart';
+import 'scheduled_messages_panel.dart';
 import 'workflow_steps_group.dart';
 
 abstract class ChatListItem {
@@ -27,6 +29,19 @@ class ChatActivityGroupItem extends ChatListItem {
   DateTime get createdAt => messages.first.createdAt;
 }
 
+class ChatScheduledBannerItem extends ChatListItem {
+  final List<ScheduledMessage> scheduledMessages;
+  final DateTime _anchorTime;
+
+  ChatScheduledBannerItem(this.scheduledMessages)
+      : _anchorTime = scheduledMessages
+            .map((s) => s.createdAt)
+            .reduce((a, b) => a.isAfter(b) ? a : b);
+
+  @override
+  DateTime get createdAt => _anchorTime;
+}
+
 class ChatMessageList extends StatelessWidget {
   final List<Message> messages;
   final ScrollController scrollController;
@@ -42,6 +57,9 @@ class ChatMessageList extends StatelessWidget {
   final ValueChanged<Message> onRetry;
   final Future<void> Function() onRefresh;
   final void Function(List<ChatListItem> items)? onItemsCalculated;
+  final List<ScheduledMessage> scheduledMessages;
+  final Future<void> Function(ScheduledMessage item)? onRescheduleScheduled;
+  final Future<void> Function(ScheduledMessage item)? onCancelScheduled;
 
   const ChatMessageList({
     super.key,
@@ -59,6 +77,9 @@ class ChatMessageList extends StatelessWidget {
     required this.onRetry,
     required this.onRefresh,
     this.onItemsCalculated,
+    this.scheduledMessages = const [],
+    this.onRescheduleScheduled,
+    this.onCancelScheduled,
   });
 
   static bool? _parseAssignmentActivity(Message msg) {
@@ -176,6 +197,18 @@ class ChatMessageList extends StatelessWidget {
       idx++;
     }
 
+    if (scheduledMessages.isNotEmpty) {
+      final bannerItem = ChatScheduledBannerItem(scheduledMessages);
+      final insertIdx = listItems.indexWhere(
+        (item) => item.createdAt.isAfter(bannerItem.createdAt),
+      );
+      if (insertIdx == -1) {
+        listItems.add(bannerItem);
+      } else {
+        listItems.insert(insertIdx, bannerItem);
+      }
+    }
+
     onItemsCalculated?.call(listItems);
 
     // O(1) lookup map for quoted replies instead of O(N) scan per item
@@ -203,7 +236,16 @@ class ChatMessageList extends StatelessWidget {
               nextItem.createdAt.day != item.createdAt.day ||
               nextItem.createdAt.month != item.createdAt.month;
 
-          if (item is ChatActivityGroupItem) {
+          if (item is ChatScheduledBannerItem) {
+            return ScheduledMessagesPanel(
+              key: ValueKey(
+                'scheduled_banner_${item.scheduledMessages.length}_${item.scheduledMessages.first.id}',
+              ),
+              scheduledMessages: item.scheduledMessages,
+              onReschedule: onRescheduleScheduled ?? (_) async {},
+              onCancel: onCancelScheduled ?? (_) async {},
+            );
+          } else if (item is ChatActivityGroupItem) {
             return WorkflowStepsGroupWidget(
               key: ValueKey('activity_group_${item.messages.first.id}_${item.messages.length}'),
               messages: item.messages,

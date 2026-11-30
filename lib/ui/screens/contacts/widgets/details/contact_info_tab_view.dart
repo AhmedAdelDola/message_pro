@@ -226,7 +226,7 @@ class ContactInfoTabView extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Icon(
-                          isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                          Icons.chevron_right_rounded,
                           size: 16,
                           color: secondaryText,
                         ),

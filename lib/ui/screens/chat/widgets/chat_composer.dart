@@ -885,7 +885,7 @@ class ChatComposerState extends State<ChatComposer> {
         ),
         child: SafeArea(
           top: false,
-          minimum: const EdgeInsets.only(bottom: 4),
+          minimum: const EdgeInsets.only(bottom: 6),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

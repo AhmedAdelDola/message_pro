@@ -34,6 +34,7 @@ class ScheduleMessageSheet extends StatefulWidget {
 
 class _ScheduleMessageSheetState extends State<ScheduleMessageSheet> {
   late DateTime _selected;
+  String? _selectedPreset;
   String? _validationError;
 
   @override
@@ -41,7 +42,13 @@ class _ScheduleMessageSheetState extends State<ScheduleMessageSheet> {
     super.initState();
     final nowPlusHour = DateTime.now().add(const Duration(hours: 1));
     final init = widget.initialDateTime?.toLocal();
-    _selected = (init != null && init.isAfter(DateTime.now())) ? init : nowPlusHour;
+    if (init != null && init.isAfter(DateTime.now())) {
+      _selected = init;
+      _selectedPreset = null;
+    } else {
+      _selected = nowPlusHour;
+      _selectedPreset = '1h';
+    }
   }
 
   String _formatTimezoneLabel(DateTime dt) {
@@ -71,6 +78,7 @@ class _ScheduleMessageSheetState extends State<ScheduleMessageSheet> {
         _selected.hour,
         _selected.minute,
       );
+      _selectedPreset = null;
       _validationError = null;
     });
   }
@@ -89,13 +97,15 @@ class _ScheduleMessageSheetState extends State<ScheduleMessageSheet> {
         picked.hour,
         picked.minute,
       );
+      _selectedPreset = null;
       _validationError = null;
     });
   }
 
-  void _applyPreset(DateTime target) {
+  void _applyPreset(String id, DateTime target) {
     setState(() {
       _selected = target;
+      _selectedPreset = id;
       _validationError = null;
     });
   }
@@ -184,19 +194,28 @@ class _ScheduleMessageSheetState extends State<ScheduleMessageSheet> {
             children: [
               _PresetChip(
                 label: isArabic ? 'بعد ساعة' : 'In 1 hour',
-                onTap: () => _applyPreset(DateTime.now().add(const Duration(hours: 1))),
+                isSelected: _selectedPreset == '1h',
+                onTap: () => _applyPreset(
+                  '1h',
+                  DateTime.now().add(const Duration(hours: 1)),
+                ),
                 cardBg: cardBg,
                 textColor: textPrimary,
               ),
               _PresetChip(
                 label: isArabic ? 'بعد 3 ساعات' : 'In 3 hours',
-                onTap: () => _applyPreset(DateTime.now().add(const Duration(hours: 3))),
+                isSelected: _selectedPreset == '3h',
+                onTap: () => _applyPreset(
+                  '3h',
+                  DateTime.now().add(const Duration(hours: 3)),
+                ),
                 cardBg: cardBg,
                 textColor: textPrimary,
               ),
               _PresetChip(
                 label: isArabic ? 'غداً 9:00 ص' : 'Tomorrow 9:00 AM',
-                onTap: () => _applyPreset(tomorrowNine),
+                isSelected: _selectedPreset == 'tomorrow9',
+                onTap: () => _applyPreset('tomorrow9', tomorrowNine),
                 cardBg: cardBg,
                 textColor: textPrimary,
               ),
@@ -295,12 +314,14 @@ class _ScheduleMessageSheetState extends State<ScheduleMessageSheet> {
 
 class _PresetChip extends StatelessWidget {
   final String label;
+  final bool isSelected;
   final VoidCallback onTap;
   final Color cardBg;
   final Color textColor;
 
   const _PresetChip({
     required this.label,
+    required this.isSelected,
     required this.onTap,
     required this.cardBg,
     required this.textColor,
@@ -311,18 +332,19 @@ class _PresetChip extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: cardBg,
+          color: isSelected ? AppColors.primary : cardBg,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 12.5,
-            fontWeight: FontWeight.w500,
-            color: textColor,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+            color: isSelected ? Colors.white : textColor,
           ),
         ),
       ),

@@ -158,7 +158,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(
-            isArabic ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
+            Icons.chevron_left_rounded,
             color: textPrimary,
             size: 28,
           ),

@@ -18,7 +18,6 @@ import '../../../logic/conversation/conversation_cubit.dart';
 import '../contacts/contact_details_screen.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/composer/schedule_message_sheet.dart';
-import 'widgets/scheduled_messages_panel.dart';
 import 'widgets/canned_responses_sheet.dart';
 import 'widgets/assignee_sheet.dart';
 import 'widgets/collaborators_sheet.dart';
@@ -1009,6 +1008,39 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
                             onRetry: (m) => context.read<ChatCubit>().retryMessage(m),
                             onRefresh: () => context.read<ChatCubit>().loadPreviousMessages(),
                             onItemsCalculated: (items) => _lastListItems = items,
+                            scheduledMessages: chatState.scheduledMessages,
+                            onRescheduleScheduled: (item) async {
+                              final newTime = await ScheduleMessageSheet.show(
+                                context,
+                                initialDateTime: item.scheduledAt,
+                                isReschedule: true,
+                              );
+                              if (newTime == null || !context.mounted) return;
+                              final err = await context
+                                  .read<ChatCubit>()
+                                  .rescheduleMessage(item.id, newTime);
+                              if (err != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(err),
+                                    backgroundColor: const Color(0xFFEF4444),
+                                  ),
+                                );
+                              }
+                            },
+                            onCancelScheduled: (item) async {
+                              final err = await context
+                                  .read<ChatCubit>()
+                                  .cancelScheduledMessage(item.id);
+                              if (err != null && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(err),
+                                    backgroundColor: const Color(0xFFEF4444),
+                                  ),
+                                );
+                              }
+                            },
                           ),
                     if (_showScrollToBottom || _unreadNewMessagesCount > 0)
                       PositionedDirectional(
@@ -1019,44 +1051,6 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
                   ],
                 ),
               ),
-
-              // Pending / Failed Scheduled Messages Panel
-              if (chatState.scheduledMessages.isNotEmpty)
-                ScheduledMessagesPanel(
-                  scheduledMessages: chatState.scheduledMessages,
-                  onReschedule: (item) async {
-                    final newTime = await ScheduleMessageSheet.show(
-                      context,
-                      initialDateTime: item.scheduledAt,
-                      isReschedule: true,
-                    );
-                    if (newTime == null || !context.mounted) return;
-                    final err = await context
-                        .read<ChatCubit>()
-                        .rescheduleMessage(item.id, newTime);
-                    if (err != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(err),
-                          backgroundColor: const Color(0xFFEF4444),
-                        ),
-                      );
-                    }
-                  },
-                  onCancel: (item) async {
-                    final err = await context
-                        .read<ChatCubit>()
-                        .cancelScheduledMessage(item.id);
-                    if (err != null && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(err),
-                          backgroundColor: const Color(0xFFEF4444),
-                        ),
-                      );
-                    }
-                  },
-                ),
 
               // Bottom Area: AI Agent Takeover Banner IN PLACE OF Chat Composer when bot is handling
               Builder(

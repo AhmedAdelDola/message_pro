@@ -63,7 +63,7 @@ class ComposerStandardInput extends StatelessWidget {
     final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF626F7F);
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+      margin: const EdgeInsets.fromLTRB(8, 3, 8, 3),
       decoration: BoxDecoration(
         color: inputBg,
         borderRadius: BorderRadius.circular(12),
@@ -104,7 +104,7 @@ class ComposerStandardInput extends StatelessWidget {
             )
           else
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 2),
               child: Row(
                 children: [
                   ComposerChannelLogo(channelType: channelType, channelName: channelName, size: 15),
@@ -132,7 +132,7 @@ class ComposerStandardInput extends StatelessWidget {
           else ...[
             // Text input
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 110),
                 child: TextField(
@@ -165,7 +165,7 @@ class ComposerStandardInput extends StatelessWidget {
 
             // Action Icons Bar
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 5),
               child: Row(
                 children: [
                   // Smart reply

@@ -19,7 +19,6 @@ class SettingsUserProfileTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     final textPrimary = isDark ? const Color(0xFFFAFAFA) : const Color(0xFF0D0D0D);
     final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF626F7F);
     final availability = user.availabilityStatus;
@@ -77,7 +76,7 @@ class SettingsUserProfileTile extends StatelessWidget {
               ),
             ),
             Icon(
-              isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+              Icons.chevron_right_rounded,
               color: const Color(0xFF80838D),
             ),
           ],

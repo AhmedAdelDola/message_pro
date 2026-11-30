@@ -142,7 +142,7 @@ class SettingsScreen extends StatelessWidget {
                   title: isArabic ? 'تغيير مساحة العمل' : 'Change Workspace',
                   subtitle: activeAccountName,
                   trailing: Icon(
-                    isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    Icons.chevron_right_rounded,
                     color: const Color(0xFF80838D),
                   ),
                   onTap: () {
@@ -158,7 +158,7 @@ class SettingsScreen extends StatelessWidget {
                   borderColor: borderColor,
                   title: isArabic ? 'تغيير كلمة المرور' : 'Change Password',
                   trailing: Icon(
-                    isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    Icons.chevron_right_rounded,
                     color: const Color(0xFF80838D),
                   ),
                   onTap: () {
@@ -178,7 +178,7 @@ class SettingsScreen extends StatelessWidget {
                   title: isArabic ? 'اللغة' : 'Language',
                   subtitle: isArabic ? 'العربية (Arabic)' : 'English',
                   trailing: Icon(
-                    isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    Icons.chevron_right_rounded,
                     color: const Color(0xFF80838D),
                   ),
                   onTap: () {
@@ -195,7 +195,7 @@ class SettingsScreen extends StatelessWidget {
                   title: isArabic ? 'المظهر' : 'Theme',
                   subtitle: isDark ? 'Dark' : 'Light',
                   trailing: Icon(
-                    isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    Icons.chevron_right_rounded,
                     color: const Color(0xFF80838D),
                   ),
                   onTap: () {
@@ -211,7 +211,7 @@ class SettingsScreen extends StatelessWidget {
                   borderColor: borderColor,
                   title: isArabic ? 'إعدادات الإشعارات' : 'Notification Settings',
                   trailing: Icon(
-                    isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    Icons.chevron_right_rounded,
                     color: const Color(0xFF80838D),
                   ),
                   onTap: () {
