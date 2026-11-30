@@ -13,12 +13,16 @@ class ComposerStandardInput extends StatelessWidget {
   final bool isRecording;
   final Widget recordingBar;
   final bool isSending;
+  final bool isScheduling;
   final bool hasContent;
+  final bool isEmojiPickerOpen;
+  final bool isSuggestingReply;
   final VoidCallback onSmartReply;
   final VoidCallback onOpenCannedResponses;
   final VoidCallback onOpenEmojiPicker;
   final VoidCallback onOpenAttachmentMenu;
   final VoidCallback onStartRecording;
+  final VoidCallback? onSchedule;
   final VoidCallback onSend;
 
   const ComposerStandardInput({
@@ -33,12 +37,16 @@ class ComposerStandardInput extends StatelessWidget {
     required this.isRecording,
     required this.recordingBar,
     required this.isSending,
+    this.isScheduling = false,
     required this.hasContent,
+    this.isEmojiPickerOpen = false,
+    this.isSuggestingReply = false,
     required this.onSmartReply,
     required this.onOpenCannedResponses,
     required this.onOpenEmojiPicker,
     required this.onOpenAttachmentMenu,
     required this.onStartRecording,
+    this.onSchedule,
     required this.onSend,
   });
 
@@ -162,7 +170,7 @@ class ComposerStandardInput extends StatelessWidget {
                 children: [
                   // Smart reply
                   InkWell(
-                    onTap: onSmartReply,
+                    onTap: isSuggestingReply ? null : onSmartReply,
                     borderRadius: BorderRadius.circular(6),
                     child: Container(
                       padding: const EdgeInsets.all(5.5),
@@ -170,20 +178,29 @@ class ComposerStandardInput extends StatelessWidget {
                         color: const Color(0xFF8B5CF6).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const HugeIcon(
-                        icon: HugeIcons.strokeRoundedSparkles,
-                        size: 17,
-                        color: Color(0xFF8B5CF6),
-                      ),
+                      child: isSuggestingReply
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFF8B5CF6),
+                              ),
+                            )
+                          : const HugeIcon(
+                              icon: HugeIcons.strokeRoundedSparkles,
+                              size: 17,
+                              color: Color(0xFF8B5CF6),
+                            ),
                     ),
                   ),
                   const SizedBox(width: 4),
 
-                  // Canned Responses
+                  // Canned Responses / Snippets
                   IconButton(
                     icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedBubbleChatDelay,
-                      size: 20,
+                      icon: HugeIcons.strokeRoundedFile02,
+                      size: 19,
                       color: textSecondary,
                     ),
                     padding: const EdgeInsets.all(5),
@@ -193,16 +210,24 @@ class ComposerStandardInput extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
 
-                  // Emoji picker
+                  // Emoji picker / Keyboard toggle
                   IconButton(
-                    icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedSmile,
-                      size: 19,
-                      color: textSecondary,
-                    ),
+                    icon: isEmojiPickerOpen
+                        ? Icon(
+                            Icons.keyboard_rounded,
+                            size: 20,
+                            color: textSecondary,
+                          )
+                        : HugeIcon(
+                            icon: HugeIcons.strokeRoundedSmile,
+                            size: 19,
+                            color: textSecondary,
+                          ),
                     padding: const EdgeInsets.all(5),
                     constraints: const BoxConstraints(),
-                    tooltip: isArabic ? 'إيموجي' : 'Emoji',
+                    tooltip: isEmojiPickerOpen
+                        ? (isArabic ? 'لوحة المفاتيح' : 'Keyboard')
+                        : (isArabic ? 'إيموجي' : 'Emoji'),
                     onPressed: onOpenEmojiPicker,
                   ),
                   const SizedBox(width: 2),
@@ -235,9 +260,10 @@ class ComposerStandardInput extends StatelessWidget {
                   ),
                   const Spacer(),
 
-                  // Send button
+                  // Send button (tap: send now, long-press: schedule send)
                   InkWell(
-                    onTap: onSend,
+                    onTap: isScheduling ? null : onSend,
+                    onLongPress: isScheduling ? null : onSchedule,
                     borderRadius: BorderRadius.circular(999),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
@@ -249,7 +275,7 @@ class ComposerStandardInput extends StatelessWidget {
                             : (hasContent ? const Color(0xFF4162E3) : const Color(0xFF6366F1)),
                         shape: BoxShape.circle,
                       ),
-                      child: isSending
+                      child: (isSending || isScheduling)
                           ? const Center(
                               child: SizedBox(
                                 width: 15,

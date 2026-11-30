@@ -10,7 +10,9 @@ import '../../core/services/performance_service.dart';
 import '../../data/models/message.dart';
 import '../../data/models/message_template.dart';
 import '../../data/models/message_template_registry.dart';
+import '../../data/models/scheduled_message.dart';
 import '../../data/repositories/conversation_repository.dart';
+import '../../data/repositories/services/scheduled_message_service.dart';
 import 'chat_state.dart';
 import 'handlers/chat_realtime_handler.dart';
 
@@ -22,6 +24,7 @@ class ChatCubit extends Cubit<ChatState> {
   final Stopwatch renderStopwatch = Stopwatch();
   DateTime? contactLastSeenAt;
   late final ChatRealtimeHandler _realtimeHandler;
+  final ScheduledMessageService _scheduledService;
 
   static List<Message> _initCachedMessages(
     IConversationRepository repo,
@@ -39,14 +42,20 @@ class ChatCubit extends Cubit<ChatState> {
     required this.repo,
     required this.ws,
     this.contactLastSeenAt,
-  }) : super(() {
-         final cached = _initCachedMessages(repo, conversationId);
-         return ChatState(
-           conversationId: conversationId,
-           messages: cached,
-           isLoading: cached.isEmpty && conversationId > 0,
-         );
-       }()) {
+    ScheduledMessageService? scheduledService,
+    List<ScheduledMessage> initialScheduledMessages = const [],
+  })  : _scheduledService = scheduledService ?? ScheduledMessageService(),
+        super(() {
+          final cached = _initCachedMessages(repo, conversationId);
+          return ChatState(
+            conversationId: conversationId,
+            messages: cached,
+            scheduledMessages: initialScheduledMessages
+                .where((s) => s.isPending)
+                .toList(),
+            isLoading: cached.isEmpty && conversationId > 0,
+          );
+        }()) {
     _realtimeHandler = ChatRealtimeHandler(
       ws: ws,
       conversationId: conversationId,
@@ -68,6 +77,9 @@ class ChatCubit extends Cubit<ChatState> {
       }
     }
     await loadMessages();
+    if (!isClosed) {
+      loadScheduledMessages();
+    }
     if (!isClosed && state.cannedResponses.isEmpty) {
       loadCannedResponses();
     }
@@ -92,7 +104,182 @@ class ChatCubit extends Cubit<ChatState> {
         final updated = Set<String>.from(state.typingUsers)..remove(name);
         emit(state.copyWith(typingUsers: updated));
       },
-      onReconnected: () => loadMessages(),
+      onReconnected: () {
+        loadMessages();
+        reconcileScheduledMessages();
+      },
+      onScheduledMessageUpdated: _handleRealtimeScheduledMessageUpdated,
+    );
+  }
+
+  List<ScheduledMessage> _upsertScheduled(
+    List<ScheduledMessage> current,
+    ScheduledMessage record,
+  ) {
+    final next = List<ScheduledMessage>.from(current);
+    if (record.isTerminal) {
+      next.removeWhere((s) => s.id == record.id);
+      return next;
+    }
+    final idx = next.indexWhere((s) => s.id == record.id);
+    if (idx != -1) {
+      next[idx] = record;
+    } else {
+      next.add(record);
+    }
+    next.sort((a, b) {
+      final cmp = a.scheduledAt.compareTo(b.scheduledAt);
+      return cmp != 0 ? cmp : a.id.compareTo(b.id);
+    });
+    return next;
+  }
+
+  void _handleRealtimeScheduledMessageUpdated(ScheduledMessage scheduled) {
+    final updatedList = _upsertScheduled(state.scheduledMessages, scheduled);
+    emit(state.copyWith(scheduledMessages: updatedList));
+
+    if (scheduled.isDispatched && scheduled.messageIds.isNotEmpty) {
+      final existingIds = state.messages.map((m) => m.id).toSet();
+      final missingAny = scheduled.messageIds.any((id) => !existingIds.contains(id));
+      if (missingAny) {
+        loadMessages();
+      }
+    }
+  }
+
+  Future<void> loadScheduledMessages() async {
+    if (conversationId <= 0 || isClosed) return;
+    final result = await _scheduledService.getScheduledMessages(conversationId);
+    if (isClosed) return;
+    result.fold(
+      (_) {},
+      (list) {
+        final pending = list.where((s) => s.isPending).toList()
+          ..sort((a, b) {
+            final cmp = a.scheduledAt.compareTo(b.scheduledAt);
+            return cmp != 0 ? cmp : a.id.compareTo(b.id);
+          });
+        emit(state.copyWith(scheduledMessages: pending));
+      },
+    );
+  }
+
+  /// Reconciles pending scheduled records after socket reconnect or app resume.
+  Future<void> reconcileScheduledMessages() async {
+    if (conversationId <= 0 || isClosed) return;
+    final previousIds = state.scheduledMessages.map((s) => s.id).toList();
+    final result = await _scheduledService.getScheduledMessages(conversationId);
+    if (isClosed) return;
+
+    await result.fold(
+      (_) async {},
+      (list) async {
+        final pending = list.where((s) => s.isPending).toList()
+          ..sort((a, b) {
+            final cmp = a.scheduledAt.compareTo(b.scheduledAt);
+            return cmp != 0 ? cmp : a.id.compareTo(b.id);
+          });
+        emit(state.copyWith(scheduledMessages: pending));
+
+        final activeIds = pending.map((s) => s.id).toSet();
+        var shouldReloadMessages = false;
+        for (final prevId in previousIds) {
+          if (!activeIds.contains(prevId)) {
+            final single = await _scheduledService.getScheduledMessageById(
+              conversationId,
+              prevId,
+            );
+            if (isClosed) return;
+            single.fold((_) {}, (record) {
+              if (record.isDispatched && record.messageIds.isNotEmpty) {
+                final existingIds = state.messages.map((m) => m.id).toSet();
+                if (record.messageIds.any((id) => !existingIds.contains(id))) {
+                  shouldReloadMessages = true;
+                }
+              }
+            });
+          }
+        }
+        if (shouldReloadMessages && !isClosed) {
+          await loadMessages();
+        }
+      },
+    );
+  }
+
+  Future<String?> scheduleMessage({
+    required String requestId,
+    required DateTime scheduledAt,
+    required String content,
+    List<String> attachmentPaths = const [],
+    int? inReplyToId,
+  }) async {
+    if (conversationId <= 0 || isClosed) return 'Invalid conversation';
+    emit(state.copyWith(isScheduling: true, scheduleError: null));
+
+    final result = await _scheduledService.createScheduledMessage(
+      conversationId: conversationId,
+      requestId: requestId,
+      scheduledAt: scheduledAt,
+      content: content,
+      attachmentPaths: attachmentPaths,
+      inReplyToId: inReplyToId,
+    );
+    if (isClosed) return null;
+
+    return result.fold(
+      (failure) {
+        emit(state.copyWith(isScheduling: false, scheduleError: failure.message));
+        return failure.message;
+      },
+      (created) {
+        final updatedList = _upsertScheduled(state.scheduledMessages, created);
+        emit(
+          state.copyWith(
+            isScheduling: false,
+            scheduledMessages: updatedList,
+            scheduleError: null,
+          ),
+        );
+        return null;
+      },
+    );
+  }
+
+  Future<String?> rescheduleMessage(int scheduledId, DateTime newTime) async {
+    if (conversationId <= 0 || isClosed) return 'Invalid conversation';
+    final result = await _scheduledService.rescheduleMessage(
+      conversationId: conversationId,
+      scheduledId: scheduledId,
+      scheduledAt: newTime,
+    );
+    if (isClosed) return null;
+
+    return result.fold(
+      (failure) => failure.message,
+      (updated) {
+        final updatedList = _upsertScheduled(state.scheduledMessages, updated);
+        emit(state.copyWith(scheduledMessages: updatedList));
+        return null;
+      },
+    );
+  }
+
+  Future<String?> cancelScheduledMessage(int scheduledId) async {
+    if (conversationId <= 0 || isClosed) return 'Invalid conversation';
+    final result = await _scheduledService.cancelScheduledMessage(
+      conversationId: conversationId,
+      scheduledId: scheduledId,
+    );
+    if (isClosed) return null;
+
+    return result.fold(
+      (failure) => failure.message,
+      (cancelled) {
+        final updatedList = _upsertScheduled(state.scheduledMessages, cancelled);
+        emit(state.copyWith(scheduledMessages: updatedList));
+        return null;
+      },
     );
   }
 
@@ -148,11 +335,41 @@ class ChatCubit extends Cubit<ChatState> {
     repo.markAsRead(conversationId);
   }
 
+  Message _mergeUpdatedMessage(Message existing, Message incoming) {
+    final isPartialPayload = incoming.createdAt.millisecondsSinceEpoch <= 0 ||
+        (incoming.content == null &&
+            incoming.attachments.isEmpty &&
+            (existing.content != null || existing.attachments.isNotEmpty));
+
+    if (!isPartialPayload) {
+      return incoming;
+    }
+
+    final mergedAttrs = <String, dynamic>{
+      ...existing.contentAttributes,
+      ...incoming.contentAttributes,
+    };
+
+    return existing.copyWith(
+      content: (incoming.content != null && incoming.content!.isNotEmpty)
+          ? incoming.content
+          : existing.content,
+      status: incoming.status.isNotEmpty ? incoming.status : existing.status,
+      updatedAt: incoming.updatedAt ?? existing.updatedAt,
+      attachments: incoming.attachments.isNotEmpty
+          ? incoming.attachments
+          : existing.attachments,
+      contentAttributes: mergedAttrs,
+      reactions: incoming.reactions,
+      messageActions: incoming.messageActions,
+    );
+  }
+
   void _handleRealtimeMessageUpdated(Message updatedMsg) {
     final index = state.messages.indexWhere((m) => m.id == updatedMsg.id);
     if (index != -1) {
       final updatedList = List<Message>.from(state.messages);
-      updatedList[index] = updatedMsg;
+      updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
       emit(state.copyWith(messages: updatedList));
     }
   }
@@ -657,7 +874,7 @@ class ChatCubit extends Cubit<ChatState> {
       final index = state.messages.indexWhere((m) => m.id == messageId);
       if (index != -1) {
         final updatedList = List<Message>.from(state.messages);
-        updatedList[index] = updatedMsg;
+        updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
         emit(state.copyWith(messages: updatedList));
       }
       return null;
@@ -674,7 +891,7 @@ class ChatCubit extends Cubit<ChatState> {
       final index = state.messages.indexWhere((m) => m.id == messageId);
       if (index != -1) {
         final updatedList = List<Message>.from(state.messages);
-        updatedList[index] = updatedMsg;
+        updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
         emit(state.copyWith(messages: updatedList));
       }
       return null;
@@ -691,7 +908,7 @@ class ChatCubit extends Cubit<ChatState> {
       final index = state.messages.indexWhere((m) => m.id == messageId);
       if (index != -1) {
         final updatedList = List<Message>.from(state.messages);
-        updatedList[index] = updatedMsg;
+        updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
         emit(state.copyWith(messages: updatedList));
       }
       return null;

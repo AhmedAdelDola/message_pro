@@ -38,6 +38,7 @@ class ProfileAvatarHeader extends StatelessWidget {
               size: 80,
               showStatus: true,
               availabilityStatus: availabilityStatus,
+              openOnTap: true,
             ),
           ),
           SizedBox(height: 12.h),

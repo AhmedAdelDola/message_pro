@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:hugeicons/hugeicons.dart';
 import '../../../../../data/models/user.dart';
 
 class ComposerSuggestionsPopup extends StatelessWidget {
@@ -72,7 +73,11 @@ class ComposerSuggestionsPopup extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.bolt_rounded, size: 16, color: Color(0xFF4162E3)),
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedFile02,
+                    size: 16,
+                    color: textSecondary,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     isArabic ? 'الردود الجاهزة (${filtered.length})' : 'Canned Responses (${filtered.length})',
@@ -113,6 +118,12 @@ class ComposerSuggestionsPopup extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                       child: Row(
                         children: [
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedFile02,
+                            size: 16,
+                            color: textSecondary,
+                          ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                             decoration: BoxDecoration(

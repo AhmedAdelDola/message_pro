@@ -125,25 +125,10 @@ class ConversationOperationsService implements IConversationOperations {
     int page = 1,
   }) async {
     try {
-      // In Chatwoot / Message-Pro backend, search is performed via `GET /conversations?q=...`
-      // or fall back if `conversations/search` is not supported (500).
-      Response response;
-      try {
-        response = await _api.get(
-          'conversations',
-          queryParameters: {'q': query, 'status': 'all', 'page': page},
-        );
-      } on DioException catch (dioErr) {
-        // Fallback to conversations/search if conversations with q is rejected
-        if (dioErr.response?.statusCode == 404) {
-          response = await _api.get(
-            'conversations/search',
-            queryParameters: {'q': query, 'page': page},
-          );
-        } else {
-          rethrow;
-        }
-      }
+      final response = await _api.get(
+        'conversations/search',
+        queryParameters: {'q': query, 'page': page},
+      );
 
       final data = response.data;
 

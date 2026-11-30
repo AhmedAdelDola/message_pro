@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:message_pro/core/network/websocket_client.dart';
 import 'package:message_pro/data/models/message.dart';
+import 'package:message_pro/data/models/scheduled_message.dart';
 
 /// Handles WebSocket realtime events specifically for an active chat conversation.
 /// Decouples event subscription and payload parsing from [ChatCubit].
@@ -53,6 +54,7 @@ class ChatRealtimeHandler {
     required void Function(String userName) onTypingOn,
     required void Function(String userName) onTypingOff,
     required void Function() onReconnected,
+    void Function(ScheduledMessage scheduled)? onScheduledMessageUpdated,
   }) {
     _reconnectSub = ws.onReconnected.listen((_) => onReconnected());
 
@@ -108,6 +110,13 @@ class ChatRealtimeHandler {
           final user = payload['user'];
           final name = user is Map ? user['name']?.toString() ?? 'User' : 'Customer';
           onTypingOff(name);
+        }
+      } else if (name == 'scheduled_message.updated') {
+        final rawConvId = payload['conversation_id'] ?? payload['conversation']?['id'];
+        final convId = rawConvId is int ? rawConvId : int.tryParse(rawConvId?.toString() ?? '');
+        if (convId == null || convId == conversationId) {
+          final scheduled = ScheduledMessage.fromJson(payload);
+          onScheduledMessageUpdated?.call(scheduled);
         }
       }
     });

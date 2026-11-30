@@ -132,12 +132,22 @@ class Contact {
       }
     }
 
-    final rawCollabs = json['collaborators'];
+    final rawCollabs = json['collaborators'] ??
+        (json['payload'] is Map ? json['payload']['collaborators'] : null) ??
+        (json['data'] is Map ? json['data']['collaborators'] : null) ??
+        (json['contact'] is Map ? json['contact']['collaborators'] : null);
     final collabsList = <Collaborator>[];
     if (rawCollabs is List) {
       for (final c in rawCollabs) {
         if (c is Map) {
           collabsList.add(Collaborator.fromJson(Map<String, dynamic>.from(c)));
+        } else if (c is int) {
+          collabsList.add(Collaborator(id: c, name: '#$c'));
+        } else if (c is String) {
+          final parsed = int.tryParse(c);
+          if (parsed != null) {
+            collabsList.add(Collaborator(id: parsed, name: '#$parsed'));
+          }
         }
       }
     }
@@ -177,7 +187,11 @@ class Contact {
           ? json['custom_attributes']
           : {},
       collaborators: collabsList,
-      canManageCollaborators: json['can_manage_collaborators'] == true,
+      canManageCollaborators: (json['can_manage_collaborators'] ??
+              (json['payload'] is Map ? json['payload']['can_manage_collaborators'] : null) ??
+              (json['data'] is Map ? json['data']['can_manage_collaborators'] : null) ??
+              (json['contact'] is Map ? json['contact']['can_manage_collaborators'] : null)) ==
+          true,
       lifecycleStage: stage,
       lifecycleStageId: stageId ?? stage?.id,
     );
@@ -213,12 +227,31 @@ class Collaborator {
   });
 
   factory Collaborator.fromJson(Map<String, dynamic> json) {
+    final userMap = json['user'] is Map
+        ? Map<String, dynamic>.from(json['user'] as Map)
+        : null;
+    final rawId = json['user_id'] ??
+        json['agent_id'] ??
+        json['member_id'] ??
+        json['account_user_id'] ??
+        userMap?['id'] ??
+        json['id'];
+    final parsedId = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '') ?? 0;
+    final rawName = userMap?['name'] ??
+        userMap?['available_name'] ??
+        json['name'] ??
+        json['available_name'];
+    final rawAvatar = userMap?['avatar_url'] ??
+        userMap?['thumbnail'] ??
+        json['avatar_url'] ??
+        json['thumbnail'];
+    final rawThumb = userMap?['thumbnail'] ?? json['thumbnail'];
     return Collaborator(
-      id: json['id'] is int ? json['id'] as int : int.tryParse(json['id']?.toString() ?? '') ?? 0,
-      name: json['name']?.toString() ?? '',
-      type: json['type']?.toString() ?? 'user',
-      avatarUrl: (json['avatar_url'] ?? json['thumbnail'])?.toString(),
-      thumbnail: json['thumbnail']?.toString(),
+      id: parsedId,
+      name: rawName?.toString() ?? '',
+      type: (userMap?['type'] ?? json['type'])?.toString() ?? 'user',
+      avatarUrl: rawAvatar?.toString(),
+      thumbnail: rawThumb?.toString(),
     );
   }
 

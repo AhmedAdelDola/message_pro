@@ -10,16 +10,39 @@ class CollaboratorOperationsService implements ICollaboratorOperations {
 
   CollaboratorOperationsService({ApiClient? api}) : _api = api ?? ApiClient();
 
+  Contact? _parseCollaboratorsResponse(dynamic data) {
+    if (data is List) {
+      return Contact.fromJson({
+        'id': 0,
+        'name': '',
+        'collaborators': data,
+        'can_manage_collaborators': true,
+      });
+    }
+    if (data is Map) {
+      final map = Map<String, dynamic>.from(data);
+      final unwrapped = map['contact'] is Map
+          ? Map<String, dynamic>.from(map['contact'] as Map)
+          : map['payload'] is Map
+              ? Map<String, dynamic>.from(map['payload'] as Map)
+              : map['data'] is Map
+                  ? Map<String, dynamic>.from(map['data'] as Map)
+                  : map;
+      if (!unwrapped.containsKey('can_manage_collaborators') &&
+          !map.containsKey('can_manage_collaborators')) {
+        unwrapped['can_manage_collaborators'] = true;
+      }
+      return Contact.fromJson(unwrapped);
+    }
+    return null;
+  }
+
   @override
   Future<Either<Failure, Contact>> getCollaborators(int conversationId) async {
     try {
       final response = await _api.get('conversations/$conversationId/collaborators');
-      final data = response.data;
-      if (data is Map<String, dynamic>) {
-        return Right(Contact.fromJson(data));
-      } else if (data is Map) {
-        return Right(Contact.fromJson(Map<String, dynamic>.from(data)));
-      }
+      final parsed = _parseCollaboratorsResponse(response.data);
+      if (parsed != null) return Right(parsed);
       return Left(ServerFailure('Invalid response for collaborators'));
     } on DioException catch (e) {
       return Left(ServerFailure(e.message ?? 'فشل تحميل المتعاونين'));
@@ -35,12 +58,8 @@ class CollaboratorOperationsService implements ICollaboratorOperations {
         'conversations/$conversationId/collaborators',
         data: {'user_id': userId},
       );
-      final data = response.data;
-      if (data is Map<String, dynamic>) {
-        return Right(Contact.fromJson(data));
-      } else if (data is Map) {
-        return Right(Contact.fromJson(Map<String, dynamic>.from(data)));
-      }
+      final parsed = _parseCollaboratorsResponse(response.data);
+      if (parsed != null) return Right(parsed);
       return Left(ServerFailure('Invalid response'));
     } on DioException catch (e) {
       return Left(ServerFailure(e.message ?? 'فشل إضافة المتعاون'));
@@ -53,12 +72,8 @@ class CollaboratorOperationsService implements ICollaboratorOperations {
   Future<Either<Failure, Contact>> removeCollaborator(int conversationId, int userId) async {
     try {
       final response = await _api.delete('conversations/$conversationId/collaborators/$userId');
-      final data = response.data;
-      if (data is Map<String, dynamic>) {
-        return Right(Contact.fromJson(data));
-      } else if (data is Map) {
-        return Right(Contact.fromJson(Map<String, dynamic>.from(data)));
-      }
+      final parsed = _parseCollaboratorsResponse(response.data);
+      if (parsed != null) return Right(parsed);
       return Left(ServerFailure('Invalid response'));
     } on DioException catch (e) {
       return Left(ServerFailure(e.message ?? 'فشل حذف المتعاون'));

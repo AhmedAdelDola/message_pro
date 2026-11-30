@@ -28,8 +28,7 @@ class CollaboratorsSheet extends StatefulWidget {
 
 class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
   bool _isLoading = true;
-  bool _isAdding = false;
-  bool _showAddPicker = false;
+  final Set<int> _pendingUserIds = {};
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
@@ -68,8 +67,10 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
     );
   }
 
-  Future<void> _addCollaborator(int userId) async {
-    if (_collaborators.length >= 9) {
+  Future<void> _toggleCollaborator(int userId, bool currentlySelected) async {
+    if (!_canManageCollaborators || _pendingUserIds.contains(userId)) return;
+
+    if (!currentlySelected && _collaborators.length >= 9) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('الحد الأقصى للمتعاونين هو 9'),
@@ -79,46 +80,20 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
       return;
     }
 
-    setState(() => _isAdding = true);
-    final res = await _cubit.addCollaboratorAction(userId);
+    setState(() => _pendingUserIds.add(userId));
+    final res = currentlySelected
+        ? await _cubit.removeCollaboratorAction(userId)
+        : await _cubit.addCollaboratorAction(userId);
     if (!mounted) return;
-    setState(() => _isAdding = false);
+
+    setState(() => _pendingUserIds.remove(userId));
 
     res.fold(
       (failure) {
+        final fallback = currentlySelected ? 'تعذر إزالة المتعاون' : 'تعذر إضافة المتعاون';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(failure.message.isNotEmpty ? failure.message : 'تعذر إضافة المتعاون'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      },
-      (contact) {
-        setState(() {
-          _collaborators = List.from(contact.collaborators);
-          _canManageCollaborators = contact.canManageCollaborators;
-          _showAddPicker = false;
-        });
-        widget.onCollaboratorsChanged?.call();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تمت إضافة المتعاون بنجاح'),
-            backgroundColor: Color(0xFF10B981),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _removeCollaborator(int userId) async {
-    final res = await _cubit.removeCollaboratorAction(userId);
-    if (!mounted) return;
-    res.fold(
-      (failure) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(failure.message.isNotEmpty ? failure.message : 'تعذر إزالة المتعاون'),
+            content: Text(failure.message.isNotEmpty ? failure.message : fallback),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -129,12 +104,6 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
           _canManageCollaborators = contact.canManageCollaborators;
         });
         widget.onCollaboratorsChanged?.call();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تمت إزالة المتعاون'),
-            duration: Duration(seconds: 2),
-          ),
-        );
       },
     );
   }
@@ -150,26 +119,61 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
     final textPrimary = isDark ? const Color(0xFFEDEEF0) : const Color(0xFF282E34);
     final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF626F7F);
 
-    // Filter agents for adding (exclude current assignee and existing collaborators)
-    final existingIds = _collaborators.map((c) => c.id).toSet();
-    if (widget.assignee != null) existingIds.add(widget.assignee!.id);
+    final collaboratorIds = _collaborators.map((c) => c.id).toSet();
 
-    final availableAgents = widget.workspaceAgents.where((agent) {
-      if (existingIds.contains(agent.id)) return false;
+    // Build unified list of workspace agents (excluding current assignee & bots)
+    final allAgents = widget.workspaceAgents
+        .where((agent) =>
+            (widget.assignee == null || agent.id != widget.assignee!.id) &&
+            (!agent.isBot || collaboratorIds.contains(agent.id)))
+        .toList();
+
+    // Ensure any existing collaborator missing from workspaceAgents is still shown
+    final knownAgentIds = allAgents.map((a) => a.id).toSet();
+    final knownAgentNames = allAgents.map((a) => a.name.trim().toLowerCase()).toSet();
+    for (final collab in _collaborators) {
+      final hasValidId = collab.id > 0;
+      final normalizedName = collab.name.trim().toLowerCase();
+      final alreadyKnown = hasValidId
+          ? knownAgentIds.contains(collab.id)
+          : (normalizedName.isNotEmpty && knownAgentNames.contains(normalizedName));
+      if (!alreadyKnown && (hasValidId || normalizedName.isNotEmpty)) {
+        allAgents.add(
+          User(
+            id: collab.id,
+            name: collab.name.isNotEmpty ? collab.name : '#${collab.id}',
+            email: '',
+            avatarUrl: collab.avatarUrl ?? collab.thumbnail,
+            accountId: 0,
+          ),
+        );
+        if (hasValidId) knownAgentIds.add(collab.id);
+        if (normalizedName.isNotEmpty) knownAgentNames.add(normalizedName);
+      }
+    }
+
+    final filteredAgents = allAgents.where((agent) {
       if (_searchQuery.isEmpty) return true;
-      final q = _searchQuery.toLowerCase();
-      return agent.name.toLowerCase().contains(q) || agent.email.toLowerCase().contains(q);
+      return agent.name.toLowerCase().contains(_searchQuery.toLowerCase());
     }).toList();
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.85,
-      ),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-      ),
-      child: SafeArea(
+    // Sort so selected collaborators appear first
+    filteredAgents.sort((a, b) {
+      final aSel = collaboratorIds.contains(a.id) ? 0 : 1;
+      final bSel = collaboratorIds.contains(b.id) ? 0 : 1;
+      if (aSel != bSel) return aSel.compareTo(bSel);
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.85,
+        ),
+        child: SafeArea(
         top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -183,40 +187,30 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
                 height: 4.h,
                 decoration: BoxDecoration(
                   color: textSecondary.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2.r),
+                  borderRadius: BorderRadius.circular(999),
                 ),
               ),
             ),
 
             // Header
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 6.h),
               child: Row(
                 children: [
-                  if (_showAddPicker)
-                    IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      color: textPrimary,
-                      onPressed: () => setState(() => _showAddPicker = false),
-                    ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _showAddPicker
-                              ? (isArabic ? 'إضافة متعاون' : 'Add Collaborator')
-                              : (isArabic ? 'المتعاونين' : 'Collaborators'),
+                          isArabic ? 'المتعاونين' : 'Collaborators',
                           style: TextStyle(
                             fontSize: 16.sp,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                             color: textPrimary,
                           ),
                         ),
                         Text(
-                          _showAddPicker
-                              ? (isArabic ? 'اختر عضواً من الفريق للمشاركة في المحادثة' : 'Select a team member to collaborate')
-                              : '${_collaborators.length} / 9 ${isArabic ? 'متعاونين' : 'collaborators'}',
+                          '${_collaborators.length} / 9 ${isArabic ? 'متعاونين' : 'collaborators'}',
                           style: TextStyle(
                             fontSize: 11.5.sp,
                             color: textSecondary,
@@ -225,22 +219,10 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
                       ],
                     ),
                   ),
-                  if (!_showAddPicker && _canManageCollaborators && _collaborators.length < 9)
-                    ElevatedButton.icon(
-                      onPressed: () => setState(() => _showAddPicker = true),
-                      icon: const Icon(Icons.person_add_rounded, size: 16),
-                      label: Text(isArabic ? 'إضافة' : 'Add'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4162E3),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
-                        textStyle: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.bold),
-                      ),
-                    ),
                   IconButton(
                     icon: Icon(Icons.close_rounded, size: 20.r, color: textSecondary),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -261,137 +243,46 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
                         ),
                       ),
                     )
-                  : _showAddPicker
-                      ? _buildAgentPicker(availableAgents, isDark, isArabic, textPrimary, textSecondary, surfaceColor, borderColor)
-                      : _buildCollaboratorsList(isDark, isArabic, textPrimary, textSecondary, borderColor),
+                  : _buildAgentCheckboxList(
+                      agents: filteredAgents,
+                      collaboratorIds: collaboratorIds,
+                      isArabic: isArabic,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      surfaceColor: surfaceColor,
+                      borderColor: borderColor,
+                    ),
             ),
           ],
         ),
       ),
+    ),
     );
   }
 
-  Widget _buildCollaboratorsList(
-    bool isDark,
-    bool isArabic,
-    Color textPrimary,
-    Color textSecondary,
-    Color borderColor,
-  ) {
-    if (_collaborators.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: 40.h, horizontal: 20.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.people_outline_rounded,
-              size: 48.r,
-              color: textSecondary.withValues(alpha: 0.5),
-            ),
-            SizedBox(height: 12.h),
-            Text(
-              isArabic ? 'لا يوجد متعاونين في هذه المحادثة بعد' : 'No collaborators yet',
-              style: TextStyle(
-                fontSize: 14.sp,
-                fontWeight: FontWeight.w600,
-                color: textPrimary,
-              ),
-            ),
-            SizedBox(height: 6.h),
-            Text(
-              isArabic
-                  ? 'يمكنك إضافة أعضاء من الفريق للمتابعة والمشاركة في هذه المحادثة.'
-                  : 'Add teammates to keep them looped in this conversation.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.sp,
-                color: textSecondary,
-              ),
-            ),
-            if (_canManageCollaborators) ...[
-              SizedBox(height: 16.h),
-              OutlinedButton.icon(
-                onPressed: () => setState(() => _showAddPicker = true),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isArabic ? 'إضافة متعاون الآن' : 'Add collaborator now'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF4162E3),
-                  side: const BorderSide(color: Color(0xFF4162E3)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
-
-    return ListView.separated(
-      padding: EdgeInsets.symmetric(vertical: 8.h),
-      shrinkWrap: true,
-      itemCount: _collaborators.length,
-      separatorBuilder: (_, __) => Divider(height: 1, indent: 64.w, endIndent: 16.w, color: borderColor),
-      itemBuilder: (ctx, index) {
-        final collab = _collaborators[index];
-        final avatar = collab.avatarUrl ?? collab.thumbnail;
-        return ListTile(
-          contentPadding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
-          leading: AvatarWidget(
-            avatarUrl: avatar,
-            name: collab.name,
-            size: 40,
-          ),
-          title: Text(
-            collab.name,
-            style: TextStyle(
-              fontSize: 14.sp,
-              fontWeight: FontWeight.bold,
-              color: textPrimary,
-            ),
-          ),
-          subtitle: Text(
-            collab.type == 'user' ? (isArabic ? 'عضو فريق' : 'Team Member') : collab.type,
-            style: TextStyle(
-              fontSize: 11.5.sp,
-              color: textSecondary,
-            ),
-          ),
-          trailing: _canManageCollaborators
-              ? IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  color: Colors.redAccent,
-                  tooltip: isArabic ? 'إزالة' : 'Remove',
-                  onPressed: () => _removeCollaborator(collab.id),
-                )
-              : null,
-        );
-      },
-    );
-  }
-
-  Widget _buildAgentPicker(
-    List<User> availableAgents,
-    bool isDark,
-    bool isArabic,
-    Color textPrimary,
-    Color textSecondary,
-    Color surfaceColor,
-    Color borderColor,
-  ) {
+  Widget _buildAgentCheckboxList({
+    required List<User> agents,
+    required Set<int> collaboratorIds,
+    required bool isArabic,
+    required Color textPrimary,
+    required Color textSecondary,
+    required Color surfaceColor,
+    required Color borderColor,
+  }) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        // Search bar
         Padding(
-          padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 8.h),
+          padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 6.h),
           child: TextField(
             controller: _searchController,
             onChanged: (val) => setState(() => _searchQuery = val),
             style: TextStyle(fontSize: 13.5.sp, color: textPrimary),
             decoration: InputDecoration(
-              hintText: isArabic ? 'بحث بالاسم أو البريد...' : 'Search agent...',
+              hintText: isArabic ? 'بحث بالاسم...' : 'Search by name...',
               hintStyle: TextStyle(fontSize: 12.5.sp, color: textSecondary),
-              prefixIcon: Icon(Icons.search_rounded, size: 20.r, color: textSecondary),
+              prefixIcon: Icon(Icons.search_rounded, size: 18.r, color: textSecondary),
+              isDense: true,
               filled: true,
               fillColor: surfaceColor,
               contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
@@ -410,57 +301,88 @@ class _CollaboratorsSheetState extends State<CollaboratorsSheet> {
             ),
           ),
         ),
+        if (agents.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: 28.h, horizontal: 16.w),
+            child: Text(
+              isArabic ? 'لا يوجد أعضاء متاحين' : 'No agents available',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.sp, color: textSecondary),
+            ),
+          )
+        else
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: EdgeInsets.symmetric(vertical: 6.h),
+              itemCount: agents.length,
+              separatorBuilder: (_, __) => Divider(
+                height: 1,
+                indent: 62.w,
+                endIndent: 16.w,
+                color: borderColor,
+              ),
+              itemBuilder: (ctx, index) {
+                final agent = agents[index];
+                final isSelected = collaboratorIds.contains(agent.id);
+                final isPending = _pendingUserIds.contains(agent.id);
 
-        // Agents list
-        Expanded(
-          child: _isAdding
-              ? const Center(
-                  child: LinearProgressIndicator(
-                    color: Color(0xFF4162E3),
-                    backgroundColor: Colors.transparent,
-                  ),
-                )
-              : availableAgents.isEmpty
-                  ? Center(
-                      child: Text(
-                        isArabic ? 'لا يوجد أعضاء متاحين للإضافة' : 'No available agents to add',
-                        style: TextStyle(fontSize: 13.sp, color: textSecondary),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: EdgeInsets.symmetric(vertical: 4.h),
-                      itemCount: availableAgents.length,
-                      separatorBuilder: (_, __) => Divider(height: 1, indent: 64.w, endIndent: 16.w, color: borderColor),
-                      itemBuilder: (ctx, index) {
-                        final agent = availableAgents[index];
-                        return ListTile(
-                          contentPadding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 2.h),
-                          leading: AvatarWidget(
-                            avatarUrl: agent.avatarUrl,
-                            name: agent.name,
-                            size: 38,
-                          ),
-                          title: Text(
+                return InkWell(
+                  onTap: _canManageCollaborators && !isPending
+                      ? () => _toggleCollaborator(agent.id, isSelected)
+                      : null,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+                    child: Row(
+                      children: [
+                        AvatarWidget(
+                          avatarUrl: agent.avatarUrl,
+                          name: agent.name,
+                          size: 36,
+                        ),
+                        SizedBox(width: 12.w),
+                        Expanded(
+                          child: Text(
                             agent.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13.5.sp,
                               fontWeight: FontWeight.w600,
                               color: textPrimary,
                             ),
                           ),
-                          subtitle: Text(
-                            agent.email,
-                            style: TextStyle(
-                              fontSize: 11.sp,
-                              color: textSecondary,
+                        ),
+                        SizedBox(width: 8.w),
+                        if (isPending)
+                          SizedBox(
+                            width: 20.r,
+                            height: 20.r,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFF4162E3),
                             ),
+                          )
+                        else
+                          Checkbox(
+                            value: isSelected,
+                            activeColor: const Color(0xFF4162E3),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(5.r),
+                            ),
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            onChanged: _canManageCollaborators
+                                ? (_) => _toggleCollaborator(agent.id, isSelected)
+                                : null,
                           ),
-                          trailing: const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF4162E3), size: 22),
-                          onTap: () => _addCollaborator(agent.id),
-                        );
-                      },
+                      ],
                     ),
-        ),
+                  ),
+                );
+              },
+            ),
+          ),
       ],
     );
   }

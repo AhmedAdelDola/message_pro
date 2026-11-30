@@ -27,13 +27,17 @@ class ConversationTileFooter extends StatelessWidget {
 
     final assignee = conversation.assignee;
     final aName = assignee?.name.trim() ?? '';
-    final assigneeInitial = aName.isNotEmpty ? aName[0].toUpperCase() : 'A';
+    final assigneeInitial =
+        aName.isNotEmpty ? String.fromCharCode(aName.runes.first).toUpperCase() : 'A';
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Expanded(
-          child: Row(
+          child: Wrap(
+            spacing: 5,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               // Lifecycle Stage Badge
               Container(
@@ -69,8 +73,7 @@ class ConversationTileFooter extends StatelessWidget {
 
               // Labels / Tags Badges
               if (conversation.labels.isNotEmpty) ...[
-                for (final tag in conversation.labels.take(2)) ...[
-                  const SizedBox(width: 5),
+                for (final tag in conversation.labels.take(2))
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                     decoration: BoxDecoration(
@@ -106,9 +109,7 @@ class ConversationTileFooter extends StatelessWidget {
                       ],
                     ),
                   ),
-                ],
-                if (conversation.labels.length > 2) ...[
-                  const SizedBox(width: 3),
+                if (conversation.labels.length > 2)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                     decoration: BoxDecoration(
@@ -124,12 +125,10 @@ class ConversationTileFooter extends StatelessWidget {
                       ),
                     ),
                   ),
-                ],
               ],
 
               // Inbox / Channel Badge
-              if (conversation.inboxName != null && conversation.inboxName!.trim().isNotEmpty) ...[
-                const SizedBox(width: 6),
+              if (conversation.inboxName != null && conversation.inboxName!.trim().isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
@@ -157,7 +156,6 @@ class ConversationTileFooter extends StatelessWidget {
                     ],
                   ),
                 ),
-              ],
             ],
           ),
         ),

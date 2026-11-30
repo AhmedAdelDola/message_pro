@@ -41,8 +41,8 @@ class BubbleAdReferralCard extends StatelessWidget {
 
     final dividerColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 220, maxWidth: 280),
+    return SizedBox(
+      width: 260,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -57,25 +57,21 @@ class BubbleAdReferralCard extends StatelessWidget {
                   }
                 }
               },
-              child: ClipRRect(
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(12),
-                  topRight: Radius.circular(12),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CachedNetworkImage(
-                      imageUrl: imageUrl,
-                      height: 140,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
-                        height: 140,
-                        color: isDark ? const Color(0xFF262C36) : const Color(0xFFE2E8F0),
-                        child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                      ),
-                      errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    width: double.infinity,
+                    height: 150,
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) => Container(
+                      height: 150,
+                      color: isDark ? const Color(0xFF262C36) : const Color(0xFFE2E8F0),
+                      child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
                     ),
+                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                  ),
                   if (isVideo)
                     Container(
                       padding: const EdgeInsets.all(8),
@@ -92,9 +88,8 @@ class BubbleAdReferralCard extends StatelessWidget {
                 ],
               ),
             ),
-          ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

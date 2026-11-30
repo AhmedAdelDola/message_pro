@@ -85,15 +85,15 @@ class _AssigneeSheetState extends State<AssigneeSheet> {
           a.email.toLowerCase().contains(q);
     }).toList();
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.82,
-      ),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: SafeArea(
+    return Material(
+      color: bgColor,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.82,
+        ),
+        child: SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -193,8 +193,9 @@ class _AssigneeSheetState extends State<AssigneeSheet> {
             const SizedBox(height: 6),
 
             // List of choices
-            Expanded(
+            Flexible(
               child: ListView(
+                shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 children: [
                   // 1. AI Agents Section
@@ -432,6 +433,7 @@ class _AssigneeSheetState extends State<AssigneeSheet> {
           ],
         ),
       ),
+    ),
     );
   }
 

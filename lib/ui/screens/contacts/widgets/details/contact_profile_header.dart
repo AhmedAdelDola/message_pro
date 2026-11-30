@@ -42,6 +42,7 @@ class ContactProfileHeader extends StatelessWidget {
             avatarUrl: contact.avatarUrl,
             name: contact.name,
             size: 58,
+            openOnTap: true,
           ),
           const SizedBox(width: 14),
           Expanded(

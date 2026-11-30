@@ -12,7 +12,8 @@ abstract class ChatListItem {
 
 class ChatSingleMessageItem extends ChatListItem {
   final Message message;
-  ChatSingleMessageItem(this.message);
+  final bool isAiFallback;
+  ChatSingleMessageItem(this.message, {this.isAiFallback = false});
 
   @override
   DateTime get createdAt => message.createdAt;
@@ -60,8 +61,94 @@ class ChatMessageList extends StatelessWidget {
     this.onItemsCalculated,
   });
 
+  static bool? _parseAssignmentActivity(Message msg) {
+    if (!msg.isActivity) return null;
+    final c = (msg.content ?? '').toLowerCase();
+    if (c.contains('assigning ai agent') ||
+        ((c.contains('assigned this contact to') || c.contains('assigned to')) &&
+            (c.contains('agent') || c.contains('bot') || c.contains('🤖')))) {
+      return true;
+    }
+    if (c.contains('assigned') ||
+        c.contains('unassigned') ||
+        c.contains('self-assigned') ||
+        c.contains('took over')) {
+      return false;
+    }
+    return null;
+  }
+
+  static Set<int> _computeAiFallbackMessageIds(
+    List<Message> messages,
+    Conversation conversation,
+  ) {
+    final hasAssignmentActivity = messages.any((m) => _parseAssignmentActivity(m) != null);
+    bool aiActive = !hasAssignmentActivity && conversation.isAiAgentHandling;
+    final result = <int>{};
+
+    for (final msg in messages) {
+      if (msg.isActivity) {
+        final assignedToAi = _parseAssignmentActivity(msg);
+        if (assignedToAi != null) {
+          aiActive = assignedToAi;
+        }
+        continue;
+      }
+
+      if (msg.isOutgoing) {
+        if (msg.isBot) {
+          aiActive = true;
+        } else if (msg.isSentByAgent) {
+          aiActive = false;
+        } else if (aiActive &&
+            msg.senderId == null &&
+            (msg.senderType == null || msg.senderType!.trim().isEmpty)) {
+          result.add(msg.id);
+        }
+      }
+    }
+    return result;
+  }
+
+  static bool _isSameSenderGroup(
+    ChatSingleMessageItem a,
+    ChatSingleMessageItem b,
+  ) {
+    final msgA = a.message;
+    final msgB = b.message;
+    if (msgA.createdAt.year != msgB.createdAt.year ||
+        msgA.createdAt.month != msgB.createdAt.month ||
+        msgA.createdAt.day != msgB.createdAt.day) {
+      return false;
+    }
+
+    if (msgA.isIncoming && msgB.isIncoming) {
+      if (msgA.senderId != null && msgB.senderId != null) {
+        return msgA.senderId == msgB.senderId;
+      }
+      return true;
+    }
+
+    if (!msgA.isOutgoing || !msgB.isOutgoing) return false;
+
+    final aBot = msgA.isBot || a.isAiFallback;
+    final bBot = msgB.isBot || b.isAiFallback;
+    if (aBot != bBot) return false;
+    if (aBot && bBot) return true;
+
+    if (msgA.isSentByAgent != msgB.isSentByAgent) return false;
+    if (msgA.senderId != null || msgB.senderId != null) {
+      return msgA.senderId == msgB.senderId;
+    }
+
+    final nameA = (msgA.senderName ?? '').trim().toLowerCase();
+    final nameB = (msgB.senderName ?? '').trim().toLowerCase();
+    return nameA == nameB;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final aiFallbackIds = _computeAiFallbackMessageIds(messages, conversation);
     final listItems = <ChatListItem>[];
     int idx = 0;
     while (idx < messages.length) {
@@ -80,11 +167,21 @@ class ChatMessageList extends StatelessWidget {
           continue;
         }
       }
-      listItems.add(ChatSingleMessageItem(msg));
+      listItems.add(
+        ChatSingleMessageItem(
+          msg,
+          isAiFallback: aiFallbackIds.contains(msg.id),
+        ),
+      );
       idx++;
     }
 
     onItemsCalculated?.call(listItems);
+
+    // O(1) lookup map for quoted replies instead of O(N) scan per item
+    final messageById = <int, Message>{
+      for (final m in messages) m.id: m,
+    };
 
     // Reversed list items: index 0 is the newest message (bottom),
     // and the last index is the oldest message (top).
@@ -93,6 +190,7 @@ class ChatMessageList extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView.builder(
+        key: PageStorageKey('chat_msgs_${conversation.id}'),
         controller: scrollController,
         reverse: true,
         padding: EdgeInsets.symmetric(vertical: 12.h),
@@ -113,18 +211,23 @@ class ChatMessageList extends StatelessWidget {
             );
           } else if (item is ChatSingleMessageItem) {
             final msg = item.message;
-            Message? quotedMsg;
-            if (msg.inReplyToId != null) {
-              for (final other in messages) {
-                if (other.id == msg.inReplyToId) {
-                  quotedMsg = other;
-                  break;
-                }
-              }
-            }
+            final prevChronoItem = nextItem;
+            final nextChronoItem = index > 0 ? reversedItems[index - 1] : null;
+            final isGroupedWithPrev = prevChronoItem is ChatSingleMessageItem &&
+                _isSameSenderGroup(prevChronoItem, item);
+            final isGroupedWithNext = nextChronoItem is ChatSingleMessageItem &&
+                _isSameSenderGroup(item, nextChronoItem);
+
+            final quotedMsg =
+                msg.inReplyToId != null ? messageById[msg.inReplyToId] : null;
             return MessageBubble(
+              key: ValueKey('msg_${msg.id}'),
               message: msg,
               isHighlighted: msg.id == highlightedMessageId,
+              isAiFallback: item.isAiFallback,
+              showSenderBadge: !isGroupedWithNext,
+              isGroupedWithPrev: isGroupedWithPrev,
+              isGroupedWithNext: isGroupedWithNext,
               channel: conversation.channelType,
               currentUser: currentUser,
               contactName: msg.senderName ?? conversation.contact.name,

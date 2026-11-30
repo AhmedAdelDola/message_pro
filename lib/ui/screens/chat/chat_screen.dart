@@ -17,6 +17,8 @@ import '../../../logic/chat/chat_state.dart';
 import '../../../logic/conversation/conversation_cubit.dart';
 import '../contacts/contact_details_screen.dart';
 import 'widgets/chat_composer.dart';
+import 'widgets/composer/schedule_message_sheet.dart';
+import 'widgets/scheduled_messages_panel.dart';
 import 'widgets/canned_responses_sheet.dart';
 import 'widgets/assignee_sheet.dart';
 import 'widgets/collaborators_sheet.dart';
@@ -69,7 +71,8 @@ class _ChatScreenContent extends StatefulWidget {
   State<_ChatScreenContent> createState() => _ChatScreenContentState();
 }
 
-class _ChatScreenContentState extends State<_ChatScreenContent> {
+class _ChatScreenContentState extends State<_ChatScreenContent>
+    with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   final GlobalKey<ChatComposerState> _composerKey = GlobalKey<ChatComposerState>();
   late String _status;
@@ -78,7 +81,11 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
   bool _isTakenOver = false;
   bool _isTakingOver = false;
   int? _lastMessageId;
+  int _lastMessageCount = 0;
   bool _initialScrolled = false;
+  bool _showScrollToBottom = false;
+  int _unreadNewMessagesCount = 0;
+  int _autoPrefetchPages = 0;
   late Contact _contact;
   Message? _replyingToMessage;
   int? _highlightedMessageId;
@@ -120,6 +127,7 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _status = widget.conversation.status;
     _isMuted = widget.conversation.muted;
     _currentAssignee = widget.conversation.assignee;
@@ -145,8 +153,20 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    final pixels = _scrollController.position.pixels;
+
+    // Reset unread badge and hide button once user returns to the bottom
+    if (pixels <= 80 && (_showScrollToBottom || _unreadNewMessagesCount > 0)) {
+      setState(() {
+        _showScrollToBottom = false;
+        _unreadNewMessagesCount = 0;
+      });
+    } else if (pixels > 200 && !_showScrollToBottom) {
+      setState(() => _showScrollToBottom = true);
+    }
+
     // In reverse: true ListView, maxScrollExtent is the top of the chat (oldest messages)
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+    if (pixels >= _scrollController.position.maxScrollExtent - 200) {
       final chatState = context.read<ChatCubit>().state;
       if (!chatState.isLoadingOlder && chatState.hasMoreMessages) {
         context.read<ChatCubit>().loadPreviousMessages();
@@ -154,8 +174,39 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
     }
   }
 
+  void _maybeLoadOlderIfNotScrollable(ChatState state) {
+    if (state.isLoading ||
+        state.isLoadingOlder ||
+        !state.hasMoreMessages ||
+        state.messages.isEmpty ||
+        _autoPrefetchPages >= 5) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final pos = _scrollController.position;
+      if (pos.maxScrollExtent <= 200) {
+        final current = context.read<ChatCubit>().state;
+        if (!current.isLoadingOlder &&
+            current.hasMoreMessages &&
+            _autoPrefetchPages < 5) {
+          _autoPrefetchPages++;
+          context.read<ChatCubit>().loadPreviousMessages();
+        }
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<ChatCubit>().reconcileScheduledMessages();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _highlightTimer?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -177,6 +228,79 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
         }
       }
     });
+  }
+
+  Widget _buildScrollToBottomButton(bool isDark) {
+    final badgeText =
+        _unreadNewMessagesCount > 99 ? '99+' : '$_unreadNewMessagesCount';
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _unreadNewMessagesCount = 0;
+          _showScrollToBottom = false;
+        });
+        _scrollToBottom();
+      },
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.topCenter,
+        children: [
+          Container(
+            width: 42.r,
+            height: 42.r,
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1F2937) : Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.18),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+              border: Border.all(
+                color: isDark ? Colors.white12 : Colors.black12,
+                width: 0.8,
+              ),
+            ),
+            child: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 24.r,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+          ),
+          if (_unreadNewMessagesCount > 0)
+            Positioned(
+              top: -8.h,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                constraints: BoxConstraints(minWidth: 20.r, minHeight: 20.r),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(10.r),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.35),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  badgeText,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.bold,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   bool _isAiAgentHandling(Conversation conv, List<Message> messages) {
@@ -624,22 +748,53 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
   }
 
   void _showCollaboratorsSheet() {
-    final agents = context.read<ConversationCubit>().state.agents;
+    final convCubit = context.read<ConversationCubit>();
+    var agents = List<User>.from(convCubit.state.agents);
+    bool hasFetchedFresh = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
       ),
       builder: (ctx) {
-        return CollaboratorsSheet(
-          conversationId: widget.conversation.id,
-          workspaceAgents: agents,
-          assignee: widget.conversation.assignee,
-          chatCubit: context.read<ChatCubit>(),
-          onCollaboratorsChanged: () {
-            context.read<ConversationCubit>().loadConversations();
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            if (!hasFetchedFresh) {
+              hasFetchedFresh = true;
+              Future.wait([
+                convCubit.repo.fetchAgents(),
+                convCubit.repo.fetchAssignableAgents(),
+              ]).then((results) {
+                final merged = <int, User>{
+                  for (final a in agents) a.id: a,
+                };
+                for (final res in results) {
+                  res.fold((_) {}, (list) {
+                    for (final u in list) {
+                      merged[u.id] = u;
+                    }
+                  });
+                }
+                if (merged.isNotEmpty && sheetContext.mounted) {
+                  setSheetState(() {
+                    agents = merged.values.toList();
+                  });
+                }
+              });
+            }
+
+            return CollaboratorsSheet(
+              conversationId: widget.conversation.id,
+              workspaceAgents: agents,
+              assignee: _currentAssignee ?? widget.conversation.assignee,
+              chatCubit: context.read<ChatCubit>(),
+              onCollaboratorsChanged: () {
+                convCubit.loadConversations();
+              },
+            );
           },
         );
       },
@@ -723,7 +878,11 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
         if (state.messages.isEmpty) return;
 
         final newLastId = state.messages.last.id;
-        final hasNewMessage = _lastMessageId != null && newLastId != _lastMessageId;
+        final newCount = state.messages.length;
+        final hasNewMessage = _lastMessageId != null &&
+            !state.isLoadingOlder &&
+            newCount > _lastMessageCount &&
+            newLastId != _lastMessageId;
 
         if (widget.initialMessageId != null && !_hasInitialMessageScrolled) {
           final hasTarget = state.messages.any((m) => m.id == widget.initialMessageId);
@@ -731,6 +890,7 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
             _hasInitialMessageScrolled = true;
             _initialScrolled = true;
             _lastMessageId = newLastId;
+            _lastMessageCount = newCount;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _scrollToMessageById(widget.initialMessageId!);
             });
@@ -740,17 +900,30 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
         if (!_initialScrolled && !state.isLoading && state.messages.isNotEmpty) {
           _initialScrolled = true;
           _lastMessageId = newLastId;
+          _lastMessageCount = newCount;
           if (widget.initialMessageId == null) {
             _scrollToBottom(immediate: true);
           }
         } else if (hasNewMessage) {
+          final addedCount = (newCount - _lastMessageCount).clamp(1, 99);
           _lastMessageId = newLastId;
-          // Only auto-scroll to bottom if user is already near the bottom (latest messages)
-          final isNearBottom = !_scrollController.hasClients || _scrollController.position.pixels <= 150;
+          _lastMessageCount = newCount;
+          final isNearBottom = !_scrollController.hasClients || _scrollController.position.pixels <= 80;
           if (isNearBottom) {
             _scrollToBottom();
+          } else {
+            // Do not force-scroll down when user is reading older messages; show badge instead
+            setState(() {
+              _unreadNewMessagesCount += addedCount;
+              _showScrollToBottom = true;
+            });
           }
+        } else {
+          _lastMessageId = newLastId;
+          _lastMessageCount = newCount;
         }
+
+        _maybeLoadOlderIfNotScrollable(state);
       },
       builder: (context, chatState) {
         final chatCubit = context.read<ChatCubit>();
@@ -815,27 +988,75 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
                 ),
               ChatTypingBanner(typingUsers: chatState.typingUsers),
 
-              // Messages List
+              // Messages List + WhatsApp-style scroll-to-bottom button with unread badge
               Expanded(
-                child: chatState.isLoading && chatState.messages.isEmpty
-                    ? const SizedBox.shrink()
-                    : ChatMessageList(
-                        messages: chatState.messages,
-                        scrollController: _scrollController,
-                        highlightedMessageId: _highlightedMessageId,
-                        conversation: widget.conversation,
-                        currentUser: context.read<AuthCubit>().currentUser,
-                        onReply: _onReplyToMessage,
-                        onScrollToMessage: _scrollToMessageById,
-                        onEditMessage: (m) => _showEditMessageDialog(context, m),
-                        onDeleteMessage: (m) => _confirmAndDeleteMessage(context, m),
-                        onReact: (m, emoji) => _onReactToMessage(m, emoji),
-                        onViewReactions: (m) => _showReactionsBottomSheet(context, m),
-                        onRetry: (m) => context.read<ChatCubit>().retryMessage(m),
-                        onRefresh: () => context.read<ChatCubit>().loadPreviousMessages(),
-                        onItemsCalculated: (items) => _lastListItems = items,
+                child: Stack(
+                  children: [
+                    chatState.isLoading && chatState.messages.isEmpty
+                        ? const SizedBox.shrink()
+                        : ChatMessageList(
+                            messages: chatState.messages,
+                            scrollController: _scrollController,
+                            highlightedMessageId: _highlightedMessageId,
+                            conversation: widget.conversation,
+                            currentUser: context.read<AuthCubit>().currentUser,
+                            onReply: _onReplyToMessage,
+                            onScrollToMessage: _scrollToMessageById,
+                            onEditMessage: (m) => _showEditMessageDialog(context, m),
+                            onDeleteMessage: (m) => _confirmAndDeleteMessage(context, m),
+                            onReact: (m, emoji) => _onReactToMessage(m, emoji),
+                            onViewReactions: (m) => _showReactionsBottomSheet(context, m),
+                            onRetry: (m) => context.read<ChatCubit>().retryMessage(m),
+                            onRefresh: () => context.read<ChatCubit>().loadPreviousMessages(),
+                            onItemsCalculated: (items) => _lastListItems = items,
+                          ),
+                    if (_showScrollToBottom || _unreadNewMessagesCount > 0)
+                      PositionedDirectional(
+                        end: 16.w,
+                        bottom: 14.h,
+                        child: _buildScrollToBottomButton(isDark),
                       ),
+                  ],
+                ),
               ),
+
+              // Pending / Failed Scheduled Messages Panel
+              if (chatState.scheduledMessages.isNotEmpty)
+                ScheduledMessagesPanel(
+                  scheduledMessages: chatState.scheduledMessages,
+                  onReschedule: (item) async {
+                    final newTime = await ScheduleMessageSheet.show(
+                      context,
+                      initialDateTime: item.scheduledAt,
+                      isReschedule: true,
+                    );
+                    if (newTime == null || !context.mounted) return;
+                    final err = await context
+                        .read<ChatCubit>()
+                        .rescheduleMessage(item.id, newTime);
+                    if (err != null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(err),
+                          backgroundColor: const Color(0xFFEF4444),
+                        ),
+                      );
+                    }
+                  },
+                  onCancel: (item) async {
+                    final err = await context
+                        .read<ChatCubit>()
+                        .cancelScheduledMessage(item.id);
+                    if (err != null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(err),
+                          backgroundColor: const Color(0xFFEF4444),
+                        ),
+                      );
+                    }
+                  },
+                ),
 
               // Bottom Area: AI Agent Takeover Banner IN PLACE OF Chat Composer when bot is handling
               Builder(
@@ -883,7 +1104,9 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
 
                   return ChatComposer(
                     key: _composerKey,
+                    conversationId: widget.conversation.id,
                     isSending: chatState.isSending,
+                    isScheduling: chatState.isScheduling,
                     channelName: channelName,
                     channelType: resolvedChannelType,
                     canReply: widget.conversation.canReply,
@@ -893,6 +1116,19 @@ class _ChatScreenContentState extends State<_ChatScreenContent> {
                     onCancelReply: () => setState(() => _replyingToMessage = null),
                     onOpenCannedResponses: _showCannedResponses,
                     onOpenTemplates: _showTemplatesDialog,
+                    onSchedule: (requestId, scheduledAt, text, attachments, inReplyToId) async {
+                      final err = await context.read<ChatCubit>().scheduleMessage(
+                        requestId: requestId,
+                        scheduledAt: scheduledAt,
+                        content: text,
+                        attachmentPaths: attachments,
+                        inReplyToId: inReplyToId,
+                      );
+                      if (err == null && mounted) {
+                        setState(() => _replyingToMessage = null);
+                      }
+                      return err;
+                    },
                     onSend: (text, isPrivate, attachments, [inReplyToId]) {
                       context.read<ChatCubit>().sendMessage(
                         content: text,

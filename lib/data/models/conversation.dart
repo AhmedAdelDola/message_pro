@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'contact.dart';
 import 'message.dart';
+import 'scheduled_message.dart';
 import 'user.dart';
 
 class Conversation {
@@ -31,6 +32,7 @@ class Conversation {
   final Map<String, dynamic> customAttributes;
   final Map<String, dynamic> additionalAttributes;
   final MessageReferral? referral;
+  final List<ScheduledMessage> scheduledMessages;
 
   bool get isAiAgentHandling {
     if (status.toLowerCase() == 'bot') return true;
@@ -105,6 +107,7 @@ class Conversation {
     this.customAttributes = const {},
     this.additionalAttributes = const {},
     this.referral,
+    this.scheduledMessages = const [],
   });
 
   Conversation copyWith({
@@ -135,6 +138,7 @@ class Conversation {
     Map<String, dynamic>? customAttributes,
     Map<String, dynamic>? additionalAttributes,
     MessageReferral? referral,
+    List<ScheduledMessage>? scheduledMessages,
   }) {
     return Conversation(
       id: id ?? this.id,
@@ -164,6 +168,7 @@ class Conversation {
       customAttributes: customAttributes ?? this.customAttributes,
       additionalAttributes: additionalAttributes ?? this.additionalAttributes,
       referral: referral ?? this.referral,
+      scheduledMessages: scheduledMessages ?? this.scheduledMessages,
     );
   }
 
@@ -546,6 +551,14 @@ class Conversation {
       } catch (_) {}
     }
 
+    final rawScheduled = json['scheduled_messages'];
+    final scheduledList = rawScheduled is List
+        ? rawScheduled
+            .whereType<Map>()
+            .map((e) => ScheduledMessage.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <ScheduledMessage>[];
+
     return Conversation(
       id: convId > 0 ? convId : (json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '') ?? 0),
       recordId: json['record_id'] is int ? json['record_id'] : int.tryParse(json['record_id']?.toString() ?? ''),
@@ -574,6 +587,7 @@ class Conversation {
       customAttributes: cAttrs,
       additionalAttributes: aAttrs,
       referral: convReferral,
+      scheduledMessages: scheduledList,
     );
   }
 }

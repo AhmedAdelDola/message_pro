@@ -128,7 +128,12 @@ class ContactInboxPicker extends StatelessWidget {
                       color: textPrimary,
                     ),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                  trailing: Icon(
+                    Directionality.of(ctx) == TextDirection.rtl
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 18,
+                  ),
                   onTap: () {
                     Navigator.pop(ctx);
                     onSelectInbox(inb);

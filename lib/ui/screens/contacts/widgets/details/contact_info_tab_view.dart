@@ -83,6 +83,7 @@ class ContactInfoTabView extends StatelessWidget {
                 avatarUrl: contact.avatarUrl,
                 name: contact.name,
                 size: 46,
+                openOnTap: true,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -225,7 +226,7 @@ class ContactInfoTabView extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Icon(
-                          Icons.chevron_right_rounded,
+                          isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
                           size: 16,
                           color: secondaryText,
                         ),

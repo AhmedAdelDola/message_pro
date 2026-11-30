@@ -310,7 +310,9 @@ class _ContactsScreenContentState extends State<_ContactsScreenContent> {
                                             ),
                                           ),
                                           Icon(
-                                            Icons.chevron_right_rounded,
+                                            Directionality.of(context) == TextDirection.rtl
+                                                ? Icons.chevron_left_rounded
+                                                : Icons.chevron_right_rounded,
                                             size: 20,
                                             color: textSecondary,
                                           ),

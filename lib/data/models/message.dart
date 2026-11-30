@@ -287,6 +287,7 @@ class Message {
   final String? senderName;
   final String? senderAvatar;
   final String? senderType; // 'User', 'AgentBot', 'Contact'
+  final bool isAi;
   final List<MessageAttachment> attachments;
   final Map<String, dynamic> contentAttributes;
   final Map<String, dynamic> additionalAttributes;
@@ -309,6 +310,7 @@ class Message {
     this.senderName,
     this.senderAvatar,
     this.senderType,
+    this.isAi = false,
     this.attachments = const [],
     this.contentAttributes = const {},
     this.additionalAttributes = const {},
@@ -332,6 +334,7 @@ class Message {
     String? senderName,
     String? senderAvatar,
     String? senderType,
+    bool? isAi,
     List<MessageAttachment>? attachments,
     Map<String, dynamic>? contentAttributes,
     Map<String, dynamic>? additionalAttributes,
@@ -354,6 +357,7 @@ class Message {
       senderName: senderName ?? this.senderName,
       senderAvatar: senderAvatar ?? this.senderAvatar,
       senderType: senderType ?? this.senderType,
+      isAi: isAi ?? this.isAi,
       attachments: attachments ?? this.attachments,
       contentAttributes: contentAttributes ?? this.contentAttributes,
       additionalAttributes: additionalAttributes ?? this.additionalAttributes,
@@ -396,21 +400,107 @@ class Message {
   bool get isFailed => status == 'failed';
   bool get isSending => status == 'sending' || (id < 0 && status != 'failed');
 
-  bool get isBot {
-    final st = senderType?.toLowerCase();
-    if (st == 'agentbot' || st == 'agent_bot' || st == 'bot') return true;
-    final nameLower = (senderName ?? '').toLowerCase().trim();
-    if (nameLower.contains('automation') ||
-        nameLower.contains('bot') ||
-        nameLower.contains('system') ||
-        nameLower.contains('sales agent') ||
-        nameLower.contains('ai agent')) {
+  static final _standaloneAiRegex = RegExp(r'(^|[^a-z0-9])ai([^a-z0-9]|$)');
+
+  static bool _isTruthy(dynamic val) {
+    if (val == null) return false;
+    if (val is bool) return val;
+    if (val is num) return val != 0;
+    if (val is String) {
+      final s = val.trim().toLowerCase();
+      return s == 'true' || s == '1' || s == 'yes';
+    }
+    if (val is Map) return val.isNotEmpty;
+    return false;
+  }
+
+  static bool _isBotTypeString(String? value) {
+    if (value == null) return false;
+    final s = value.trim().toLowerCase();
+    if (s.isEmpty) return false;
+    return s == 'agentbot' ||
+        s == 'agent_bot' ||
+        s == 'bot' ||
+        s == 'ai_agent' ||
+        s == 'ai' ||
+        s == 'ai_bot' ||
+        s == 'aibot' ||
+        s == 'assistant' ||
+        s == 'automation' ||
+        s == 'workflow' ||
+        s == 'system' ||
+        s.startsWith('agentbot:') ||
+        s.startsWith('agent_bot:') ||
+        s.contains('bot') ||
+        s.contains('ai_agent');
+  }
+
+  static bool _hasBotAttributes(Map<String, dynamic> attrs) {
+    if (attrs.isEmpty) return false;
+    if (attrs['automation'] != null ||
+        attrs['agent_bot'] != null ||
+        attrs['ai_agent_id'] != null ||
+        attrs['agent_bot_id'] != null ||
+        attrs['bot_id'] != null ||
+        attrs['automation_rule_id'] != null) {
       return true;
     }
-    if (contentAttributes['automation'] != null ||
-        additionalAttributes['automation'] != null ||
-        contentAttributes['ai_agent'] == true ||
-        additionalAttributes['ai_agent'] == true) {
+    const boolKeys = [
+      'ai_agent',
+      'is_ai',
+      'is_ai_agent',
+      'is_bot',
+      'bot',
+      'ai_active',
+      'ai_reply',
+      'ai_generated',
+      'generated_by_ai',
+      'auto_reply',
+      'is_auto_reply',
+    ];
+    for (final k in boolKeys) {
+      if (_isTruthy(attrs[k])) return true;
+    }
+    const typeKeys = [
+      'sender_type',
+      'handling_agent_type',
+      'source',
+      'message_source',
+      'origin',
+      'created_by_type',
+      'author_type',
+      'sender_role',
+    ];
+    for (final k in typeKeys) {
+      if (_isBotTypeString(attrs[k]?.toString())) return true;
+    }
+    return false;
+  }
+
+  bool get isBot {
+    if (isAi) return true;
+    if (_isBotTypeString(senderType)) return true;
+    final nameLower = (senderName ?? '').toLowerCase().trim();
+    if (nameLower.isNotEmpty) {
+      if (nameLower.contains('automation') ||
+          nameLower.contains('bot') ||
+          nameLower.contains('system') ||
+          nameLower.contains('sales agent') ||
+          nameLower.contains('ai agent') ||
+          nameLower.contains('ai_agent') ||
+          nameLower.contains('gpt') ||
+          nameLower.contains('assistant') ||
+          nameLower.startsWith('🤖') ||
+          nameLower.contains('ذكاء اصطناعي') ||
+          nameLower.contains('مساعد ذكي') ||
+          nameLower.contains('المساعد الذكي') ||
+          nameLower.contains('رد آلي') ||
+          _standaloneAiRegex.hasMatch(nameLower)) {
+        return true;
+      }
+    }
+    if (_hasBotAttributes(contentAttributes) ||
+        _hasBotAttributes(additionalAttributes)) {
       return true;
     }
     return false;
@@ -637,6 +727,7 @@ class Message {
     String? sName;
     String? sAvatar;
     String? sType;
+    bool parsedIsAi = false;
     if (rawSender is Map) {
       sId = rawSender['id'] is int
           ? rawSender['id']
@@ -644,11 +735,34 @@ class Message {
       sName = rawSender['name']?.toString();
       sAvatar = (rawSender['avatar_url'] ?? rawSender['thumbnail'])?.toString();
       sType = rawSender['type']?.toString();
+      if (sType == null || sType.trim().isEmpty) {
+        sType = (rawSender['role'] ?? rawSender['assignee_type'])?.toString();
+      }
+      if (_isTruthy(rawSender['is_bot']) ||
+          _isTruthy(rawSender['is_ai']) ||
+          _isTruthy(rawSender['ai_agent']) ||
+          rawSender['ai_agent_id'] != null ||
+          rawSender['agent_bot_id'] != null ||
+          _isBotTypeString(rawSender['role']?.toString()) ||
+          _isBotTypeString(rawSender['assignee_type']?.toString())) {
+        parsedIsAi = true;
+      }
     }
     sId ??= json['sender_id'] is int
         ? json['sender_id']
         : int.tryParse(json['sender_id']?.toString() ?? '');
-    sType ??= json['sender_type']?.toString();
+    if (sName == null || sName.trim().isEmpty) {
+      sName = json['sender_name']?.toString();
+    }
+    if (sAvatar == null || sAvatar.trim().isEmpty) {
+      sAvatar = json['sender_avatar']?.toString();
+    }
+    if (sType == null || sType.trim().isEmpty) {
+      sType = json['sender_type']?.toString();
+    }
+    if (_hasBotAttributes(json)) {
+      parsedIsAi = true;
+    }
 
     final rawAttachments = json['attachments'];
     final attList = <MessageAttachment>[];
@@ -814,6 +928,7 @@ class Message {
       senderName: sName,
       senderAvatar: sAvatar,
       senderType: sType,
+      isAi: parsedIsAi,
       attachments: attList,
       contentAttributes: cAttr,
       additionalAttributes: aAttr,

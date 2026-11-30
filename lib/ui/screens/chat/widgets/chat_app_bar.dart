@@ -8,6 +8,7 @@ import '../../../../data/models/conversation.dart';
 import '../../../../data/models/user.dart';
 import '../../../widgets/app_bar_progress_bar.dart';
 import '../../../widgets/avatar_widget.dart';
+import '../../../widgets/open_conversation_icon.dart';
 
 class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   final Conversation conversation;
@@ -66,6 +67,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
               avatarUrl: contact.avatarUrl,
               name: conversation.displayContactName,
               size: 38,
+              openOnTap: true,
             ),
             SizedBox(width: 8.w),
             Expanded(
@@ -211,13 +213,16 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 value: 'resolve_reopen',
                 child: Row(
                   children: [
-                    HugeIcon(
-                      icon: isResolved
-                          ? HugeIcons.strokeRoundedRefreshCcw
-                          : HugeIcons.strokeRoundedCheckmarkCircle02,
-                      color: isResolved ? const Color(0xFF10B981) : const Color(0xFF0284C7),
-                      size: 19.r,
-                    ),
+                    isResolved
+                        ? OpenConversationIcon(
+                            size: 19.r,
+                            color: const Color(0xFF10B981),
+                          )
+                        : HugeIcon(
+                            icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                            color: const Color(0xFF0284C7),
+                            size: 19.r,
+                          ),
                     SizedBox(width: 10.w),
                     Text(
                       isResolved
@@ -252,8 +257,8 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
                 child: Row(
                   children: [
                     HugeIcon(
-                      icon: HugeIcons.strokeRoundedZap,
-                      color: const Color(0xFFF59E0B),
+                      icon: HugeIcons.strokeRoundedFile02,
+                      color: isDark ? Colors.white70 : Colors.black87,
                       size: 19.r,
                     ),
                     SizedBox(width: 10.w),

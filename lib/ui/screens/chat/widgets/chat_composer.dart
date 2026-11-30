@@ -1,14 +1,20 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+import '../../../../core/di/injection_container.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../data/models/message_template_registry.dart';
 import '../../../../data/models/user.dart';
 import '../../../../data/models/message.dart';
+import '../../../../logic/chat/chat_cubit.dart';
 import 'send_template_modal.dart';
 import 'composer/composer_recording_bar.dart';
 import 'composer/composer_reply_banner.dart';
@@ -20,6 +26,7 @@ import 'composer/composer_attachment_preview_bar.dart';
 import 'composer/composer_snippet_service.dart';
 import 'composer/composer_ai_summary_modal.dart';
 import 'composer/composer_standard_input.dart';
+import 'composer/schedule_message_sheet.dart';
 
 class ChatComposer extends StatefulWidget {
   final Function(
@@ -27,9 +34,19 @@ class ChatComposer extends StatefulWidget {
     bool isPrivate,
     List<String>? attachments, [
     int? inReplyToId,
-  ]) onSend;
+  ])
+  onSend;
+  final Future<String?> Function(
+    String requestId,
+    DateTime scheduledAt,
+    String text,
+    List<String> attachments,
+    int? inReplyToId,
+  )?
+  onSchedule;
   final VoidCallback onOpenCannedResponses;
   final bool isSending;
+  final bool isScheduling;
   final String channelName;
   final String channelType;
   final bool canReply;
@@ -38,12 +55,15 @@ class ChatComposer extends StatefulWidget {
   final List<User> agents;
   final Message? replyingToMessage;
   final VoidCallback? onCancelReply;
+  final int? conversationId;
 
   const ChatComposer({
     super.key,
     required this.onSend,
+    this.onSchedule,
     required this.onOpenCannedResponses,
     this.isSending = false,
+    this.isScheduling = false,
     this.channelName = 'WhatsApp',
     this.channelType = 'whatsapp',
     this.canReply = true,
@@ -52,6 +72,7 @@ class ChatComposer extends StatefulWidget {
     this.agents = const [],
     this.replyingToMessage,
     this.onCancelReply,
+    this.conversationId,
   });
 
   @override
@@ -72,8 +93,11 @@ class ChatComposerState extends State<ChatComposer> {
   int _recordDuration = 0;
   Timer? _recordTimer;
   String? _currentRecordingPath;
-  int _smartReplyIndex = 0;
   bool _isAttachingSnippet = false;
+  bool _showEmojiPanel = false;
+  bool _isSuggestingReply = false;
+  String? _pendingScheduleRequestId;
+  String? _pendingScheduleSignature;
 
   String? _suggestionTrigger;
   String _suggestionQuery = '';
@@ -99,12 +123,20 @@ class ChatComposerState extends State<ChatComposer> {
     super.initState();
     _audioRecorder = AudioRecorder();
     _controller.addListener(_onTextChanged);
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (_focusNode.hasFocus && _showEmojiPanel) {
+      setState(() => _showEmojiPanel = false);
+    }
   }
 
   @override
   void dispose() {
     _recordTimer?.cancel();
     _audioRecorder?.dispose();
+    _focusNode.removeListener(_onFocusChanged);
     _focusNode.dispose();
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
@@ -162,13 +194,19 @@ class ChatComposerState extends State<ChatComposer> {
 
     final text = _controller.text;
     final cursor = _controller.selection.baseOffset;
-    final prefix = _triggerStartPos >= 0 ? text.substring(0, _triggerStartPos) : '';
-    final suffix = (cursor >= 0 && cursor <= text.length) ? text.substring(cursor) : '';
+    final prefix = _triggerStartPos >= 0
+        ? text.substring(0, _triggerStartPos)
+        : '';
+    final suffix = (cursor >= 0 && cursor <= text.length)
+        ? text.substring(cursor)
+        : '';
 
     final newText = '$prefix$content $suffix'.trim();
     _controller.text = newText;
     _controller.selection = TextSelection.fromPosition(
-      TextPosition(offset: (prefix.length + content.length + 1).clamp(0, newText.length)),
+      TextPosition(
+        offset: (prefix.length + content.length + 1).clamp(0, newText.length),
+      ),
     );
 
     setState(() {
@@ -186,13 +224,19 @@ class ChatComposerState extends State<ChatComposer> {
     final mentionText = '@${agent.name} ';
     final text = _controller.text;
     final cursor = _controller.selection.baseOffset;
-    final prefix = _triggerStartPos >= 0 ? text.substring(0, _triggerStartPos) : '';
-    final suffix = (cursor >= 0 && cursor <= text.length) ? text.substring(cursor) : '';
+    final prefix = _triggerStartPos >= 0
+        ? text.substring(0, _triggerStartPos)
+        : '';
+    final suffix = (cursor >= 0 && cursor <= text.length)
+        ? text.substring(cursor)
+        : '';
 
     final newText = '$prefix$mentionText$suffix';
     _controller.text = newText;
     _controller.selection = TextSelection.fromPosition(
-      TextPosition(offset: (prefix.length + mentionText.length).clamp(0, newText.length)),
+      TextPosition(
+        offset: (prefix.length + mentionText.length).clamp(0, newText.length),
+      ),
     );
 
     setState(() {
@@ -215,8 +259,14 @@ class ChatComposerState extends State<ChatComposer> {
     required String text,
     List<String> fileUrls = const [],
   }) async {
-    if (text.isNotEmpty) {
-      insertText(text);
+    if (_isAttachingSnippet) return;
+
+    final trimmed = text.trim();
+    if (trimmed.isNotEmpty) {
+      final current = _controller.text.trimRight();
+      if (current != trimmed && !current.endsWith(trimmed)) {
+        insertText(text);
+      }
     }
     if (fileUrls.isEmpty) return;
 
@@ -231,13 +281,25 @@ class ChatComposerState extends State<ChatComposer> {
     if (mounted) {
       setState(() {
         for (final p in paths) {
-          if (!_attachedPaths.contains(p) && _attachedPaths.length < maxAttachmentsLimit) {
+          if (!_attachedPaths.contains(p) &&
+              _attachedPaths.length < maxAttachmentsLimit) {
             _attachedPaths.add(p);
           }
         }
         _isAttachingSnippet = false;
       });
-      if (_attachedPaths.length >= maxAttachmentsLimit) {
+      if (paths.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              Localizations.localeOf(context).languageCode == 'ar'
+                  ? 'تعذر تحميل مرفقات الرد الجاهز'
+                  : 'Failed to download snippet attachment',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } else if (_attachedPaths.length >= maxAttachmentsLimit) {
         _showLimitReachedNotice();
       }
     }
@@ -299,7 +361,10 @@ class ChatComposerState extends State<ChatComposer> {
       }
     } catch (_) {
       try {
-        final images = await _picker.pickMultiImage(imageQuality: 80, limit: remaining);
+        final images = await _picker.pickMultiImage(
+          imageQuality: 80,
+          limit: remaining,
+        );
         if (images.isNotEmpty) {
           final toAdd = images.take(remaining).map((f) => f.path).toList();
           setState(() {
@@ -321,7 +386,8 @@ class ChatComposerState extends State<ChatComposer> {
     final picked = await _picker.pickImage(source: source, imageQuality: 80);
     if (picked != null) {
       setState(() {
-        if (!_attachedPaths.contains(picked.path)) _attachedPaths.add(picked.path);
+        if (!_attachedPaths.contains(picked.path))
+          _attachedPaths.add(picked.path);
       });
     }
   }
@@ -336,7 +402,10 @@ class ChatComposerState extends State<ChatComposer> {
     try {
       final result = await FilePicker.platform.pickFiles(allowMultiple: true);
       if (result != null && result.files.isNotEmpty) {
-        final validPaths = result.files.map((f) => f.path).whereType<String>().toList();
+        final validPaths = result.files
+            .map((f) => f.path)
+            .whereType<String>()
+            .toList();
         final toAdd = validPaths.take(remaining).toList();
         if (validPaths.length > remaining) {
           _showLimitExceededWarning(validPaths.length, toAdd.length);
@@ -363,57 +432,118 @@ class ChatComposerState extends State<ChatComposer> {
     );
   }
 
-  void _showEmojiPicker() {
-    ComposerEmojiPicker.show(
-      context: context,
-      onSelectEmoji: insertText,
-    );
+  void _toggleEmojiPicker() {
+    if (_showEmojiPanel) {
+      setState(() => _showEmojiPanel = false);
+      _focusNode.requestFocus();
+    } else {
+      FocusScope.of(context).unfocus();
+      setState(() => _showEmojiPanel = true);
+    }
   }
 
-  void _handleSmartReplyPrediction() {
-    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
-    final suggestions = isArabic
-        ? [
-            'أهلاً بحضرتك، يسعدنا تواصلك مع مسج برو! كيف يمكنني مساعدتك اليوم؟',
-            'تمام يا فندم، متاح لحضرتك توضيح أي تفاصيل بخصوص باقاتنا وتفعيل الأرقام.',
-            'تم استلام استفسارك وجاري مراجعته والرد على حضرتك فوراً.',
-            'يسعدنا تقديم الدعم، هل تحب نحدد موعد اتصال لشرح المنصة وتجربتها؟',
-          ]
-        : [
-            'Hello! Glad to connect with you. How can I assist you today?',
-            'Sure thing! I can explain all details about our packages and setup.',
-            'Your request has been received and we are looking into it right away.',
-            'Would you like to schedule a quick call to walk you through the platform?',
-          ];
+  void _handleEmojiBackspace() {
+    final text = _controller.text;
+    if (text.isEmpty) return;
 
-    final text = suggestions[_smartReplyIndex % suggestions.length];
-    _smartReplyIndex++;
+    final selection = _controller.selection;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
 
-    _controller.text = text;
-    _controller.selection = TextPosition(offset: _controller.text.length) as TextSelection;
-    setState(() {});
+    if (start != end && start >= 0 && end <= text.length) {
+      final newText = text.replaceRange(start, end, '');
+      _controller.value = TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: start),
+      );
+      setState(() {});
+      return;
+    }
 
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.auto_awesome, color: Colors.amber, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                isArabic
-                    ? 'تم وضع الرد المتوقع في خانة الكتابة، يمكنك تعديله وإرساله'
-                    : 'Suggested reply placed in input field. You can review and send.',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          ],
-        ),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
+    if (start <= 0) return;
+    final before = text.substring(0, start);
+    final runes = before.runes.toList();
+    if (runes.isEmpty) return;
+    // Strip trailing variation selector (FE0F) together with base rune
+    if (runes.length >= 2 && runes.last == 0xFE0F) {
+      runes.removeLast();
+    }
+    runes.removeLast();
+    final updatedBefore = String.fromCharCodes(runes);
+    final newText = '$updatedBefore${text.substring(start)}';
+    _controller.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: updatedBefore.length),
     );
+    setState(() {});
+  }
+
+  Future<void> _handleSmartReplyPrediction() async {
+    if (_isSuggestingReply) return;
+    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+
+    int? convId = widget.conversationId;
+    if (convId == null) {
+      try {
+        convId = context.read<ChatCubit>().conversationId;
+      } catch (_) {}
+    }
+    if (convId == null) return;
+
+    setState(() => _isSuggestingReply = true);
+    try {
+      final response = await sl<ApiClient>().post(
+        'ai_assist/tasks/reply_suggestion',
+        data: {'conversation_display_id': convId},
+      );
+      if (!mounted) return;
+
+      final data = response.data;
+      String? suggested;
+      if (data is Map) {
+        final payload = data['payload'];
+        suggested =
+            data['message']?.toString() ??
+            (payload is Map ? payload['message']?.toString() : null) ??
+            data['reply']?.toString();
+      }
+
+      if (suggested != null && suggested.trim().isNotEmpty) {
+        _controller.text = suggested.trim();
+        _controller.selection = TextSelection.collapsed(
+          offset: _controller.text.length,
+        );
+        setState(() {});
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isArabic
+                  ? 'لم يتم العثور على رد مقترح'
+                  : 'No reply suggestion returned',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic
+                ? 'تعذر جلب الرد المقترح'
+                : 'Failed to fetch reply suggestion',
+          ),
+          backgroundColor: const Color(0xFFEF4444),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSuggestingReply = false);
+      }
+    }
   }
 
   Future<void> _startRecording() async {
@@ -437,7 +567,8 @@ class ChatComposerState extends State<ChatComposer> {
       }
 
       final dir = await getTemporaryDirectory();
-      final path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      final path =
+          '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
 
       await _audioRecorder!.start(
         const RecordConfig(encoder: AudioEncoder.aacLc),
@@ -461,7 +592,9 @@ class ChatComposerState extends State<ChatComposer> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              isArabic ? 'فشل بدء التسجيل: $e' : 'Failed to start recording: $e',
+              isArabic
+                  ? 'فشل بدء التسجيل: $e'
+                  : 'Failed to start recording: $e',
             ),
           ),
         );
@@ -505,13 +638,17 @@ class ChatComposerState extends State<ChatComposer> {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text(isArabic ? 'التسجيل قصير جداً' : 'Recording too short'),
+                content: Text(
+                  isArabic ? 'التسجيل قصير جداً' : 'Recording too short',
+                ),
                 duration: const Duration(seconds: 1),
               ),
             );
           }
         } else {
-          widget.onSend('', _isPrivateNote, [finalPath], widget.replyingToMessage?.id);
+          widget.onSend('', _isPrivateNote, [
+            finalPath,
+          ], widget.replyingToMessage?.id);
           widget.onCancelReply?.call();
         }
       }
@@ -519,7 +656,9 @@ class ChatComposerState extends State<ChatComposer> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isArabic ? 'فشل حفظ التسجيل: $e' : 'Failed to save recording: $e'),
+            content: Text(
+              isArabic ? 'فشل حفظ التسجيل: $e' : 'Failed to save recording: $e',
+            ),
           ),
         );
       }
@@ -554,8 +693,128 @@ class ChatComposerState extends State<ChatComposer> {
     );
   }
 
+  Future<void> _handleSchedule() async {
+    if (_isSubmitting || widget.isScheduling || widget.onSchedule == null) {
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+
+    if (_isPrivateNote) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic
+                ? 'لا يمكن جدولة الملاحظات الخاصة'
+                : 'Private notes cannot be scheduled',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (_isAttachingSnippet) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic
+                ? 'جاري تجهيز المرفق، يرجى الانتظار...'
+                : 'Preparing attachment, please wait...',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final text = _controller.text.trim();
+    if (text.isEmpty && _attachedPaths.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic
+                ? 'اكتب رسالة أو أرفق ملفاً لجدولته'
+                : 'Write a message or attach a file to schedule',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final pickedTime = await ScheduleMessageSheet.show(context);
+    if (pickedTime == null || !mounted) return;
+
+    await _submitSchedule(pickedTime);
+  }
+
+  Future<void> _submitSchedule(DateTime scheduledAt) async {
+    if (widget.onSchedule == null) return;
+    final text = _controller.text.trim();
+    if (text.isEmpty && _attachedPaths.isEmpty) return;
+
+    final signature =
+        '$text|${_attachedPaths.join(',')}|${scheduledAt.toIso8601String()}';
+    if (_pendingScheduleRequestId == null ||
+        _pendingScheduleSignature != signature) {
+      _pendingScheduleRequestId = const Uuid().v4();
+      _pendingScheduleSignature = signature;
+    }
+
+    final reqId = _pendingScheduleRequestId!;
+    final attachments = List<String>.from(_attachedPaths);
+    final inReplyToId = widget.replyingToMessage?.id;
+
+    final error = await widget.onSchedule!(
+      reqId,
+      scheduledAt,
+      text,
+      attachments,
+      inReplyToId,
+    );
+
+    if (!mounted) return;
+    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+
+    if (error == null) {
+      _controller.clear();
+      setState(() {
+        _attachedPaths.clear();
+        _pendingScheduleRequestId = null;
+        _pendingScheduleSignature = null;
+      });
+      widget.onCancelReply?.call();
+    } else {
+      // Keep draft and _pendingScheduleRequestId so retrying avoids duplicates
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error),
+          backgroundColor: const Color(0xFFEF4444),
+          action: SnackBarAction(
+            label: isArabic ? 'إعادة المحاولة' : 'Retry',
+            textColor: Colors.white,
+            onPressed: () => _submitSchedule(scheduledAt),
+          ),
+        ),
+      );
+    }
+  }
+
   void _handleSend() {
-    if (_isSubmitting) return;
+    if (_isSubmitting || widget.isScheduling) return;
+    if (_isAttachingSnippet) {
+      final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic ? 'جاري تجهيز المرفق...' : 'Preparing attachment...',
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 1),
+        ),
+      );
+      return;
+    }
 
     final text = _controller.text.trim();
     if (text.isEmpty && _attachedPaths.isEmpty) {
@@ -596,149 +855,192 @@ class ChatComposerState extends State<ChatComposer> {
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     final bool isRestricted = !widget.canReply && !_isPrivateNote;
 
-    final containerBg = isDark ? const Color(0xFF0F1012) : const Color(0xFFF9FAFB);
-    final borderColor = isDark ? const Color(0xFF23252A) : const Color(0xFFE5E7EB);
-    final textPrimary = isDark ? const Color(0xFFEDEEF0) : const Color(0xFF282E34);
-    final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF626F7F);
+    final containerBg = isDark
+        ? const Color(0xFF0F1012)
+        : const Color(0xFFF9FAFB);
+    final borderColor = isDark
+        ? const Color(0xFF23252A)
+        : const Color(0xFFE5E7EB);
+    final textPrimary = isDark
+        ? const Color(0xFFEDEEF0)
+        : const Color(0xFF282E34);
+    final textSecondary = isDark
+        ? const Color(0xFF94A3B8)
+        : const Color(0xFF626F7F);
 
-    final hasContent = _controller.text.trim().isNotEmpty || _attachedPaths.isNotEmpty;
+    final hasContent =
+        _controller.text.trim().isNotEmpty || _attachedPaths.isNotEmpty;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: containerBg,
-        border: Border(top: BorderSide(color: borderColor, width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ComposerSuggestionsPopup(
-              suggestionTrigger: _suggestionTrigger,
-              suggestionQuery: _suggestionQuery,
-              cannedResponses: widget.cannedResponses,
-              agents: widget.agents,
-              isDark: isDark,
-              isArabic: isArabic,
-              textPrimary: textPrimary,
-              textSecondary: textSecondary,
-              onSelectCannedResponse: _selectCannedResponse,
-              onSelectAgentMention: _selectAgentMention,
-            ),
-            if (widget.replyingToMessage != null)
-              ComposerReplyBanner(
-                replyingToMessage: widget.replyingToMessage,
-                isDark: isDark,
-                isArabic: isArabic,
-                onCancelReply: widget.onCancelReply,
-              ),
-            ComposerAttachmentPreviewBar(
-              attachedPaths: _attachedPaths,
-              maxAttachmentsLimit: maxAttachmentsLimit,
-              isAttachingSnippet: _isAttachingSnippet,
-              onRemove: (index) => setState(() => _attachedPaths.removeAt(index)),
-            ),
-            if (isRestricted)
-              ComposerRestrictedBanner(
-                channelType: widget.channelType,
-                channelName: widget.channelName,
+    return PopScope(
+      canPop: !_showEmojiPanel,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showEmojiPanel) {
+          setState(() => _showEmojiPanel = false);
+        }
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          color: containerBg,
+          border: Border(top: BorderSide(color: borderColor, width: 1)),
+        ),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.only(bottom: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ComposerSuggestionsPopup(
+                suggestionTrigger: _suggestionTrigger,
+                suggestionQuery: _suggestionQuery,
+                cannedResponses: widget.cannedResponses,
+                agents: widget.agents,
                 isDark: isDark,
                 isArabic: isArabic,
                 textPrimary: textPrimary,
                 textSecondary: textSecondary,
-                onOpenTemplates: widget.onOpenTemplates ?? _showTemplatesSheet,
-              )
-            else
-              ComposerStandardInput(
-                isDark: isDark,
-                isArabic: isArabic,
-                isPrivateNote: _isPrivateNote,
-                channelName: widget.channelName,
-                channelType: widget.channelType,
-                controller: _controller,
-                focusNode: _focusNode,
-                isRecording: _isRecording,
-                recordingBar: ComposerRecordingBar(
-                  recordDuration: _recordDuration,
+                onSelectCannedResponse: _selectCannedResponse,
+                onSelectAgentMention: _selectAgentMention,
+              ),
+              if (widget.replyingToMessage != null)
+                ComposerReplyBanner(
+                  replyingToMessage: widget.replyingToMessage,
                   isDark: isDark,
                   isArabic: isArabic,
-                  onCancel: _cancelRecording,
-                  onSend: _stopAndSendRecording,
+                  onCancelReply: widget.onCancelReply,
                 ),
-                isSending: widget.isSending,
-                hasContent: hasContent,
-                onSmartReply: _handleSmartReplyPrediction,
-                onOpenCannedResponses: widget.onOpenCannedResponses,
-                onOpenEmojiPicker: _showEmojiPicker,
-                onOpenAttachmentMenu: _showAttachmentMenu,
-                onStartRecording: _startRecording,
-                onSend: _handleSend,
+              ComposerAttachmentPreviewBar(
+                attachedPaths: _attachedPaths,
+                maxAttachmentsLimit: maxAttachmentsLimit,
+                isAttachingSnippet: _isAttachingSnippet,
+                onRemove: (index) =>
+                    setState(() => _attachedPaths.removeAt(index)),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
-              child: Row(
-                children: [
-                  InkWell(
-                    onTap: () => setState(() => _isPrivateNote = !_isPrivateNote),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: HugeIcons.strokeRoundedNote01,
-                            size: 16,
-                            color: _isPrivateNote ? const Color(0xFFD97706) : textPrimary,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            _isPrivateNote
-                                ? (isArabic ? 'إلغاء الملاحظة' : 'Cancel note')
-                                : (isArabic ? 'إضافة ملاحظة خاصة' : 'Add private note'),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: _isPrivateNote ? const Color(0xFFD97706) : textPrimary,
+              if (isRestricted)
+                ComposerRestrictedBanner(
+                  channelType: widget.channelType,
+                  channelName: widget.channelName,
+                  isDark: isDark,
+                  isArabic: isArabic,
+                  textPrimary: textPrimary,
+                  textSecondary: textSecondary,
+                  onOpenTemplates:
+                      widget.onOpenTemplates ?? _showTemplatesSheet,
+                )
+              else
+                ComposerStandardInput(
+                  isDark: isDark,
+                  isArabic: isArabic,
+                  isPrivateNote: _isPrivateNote,
+                  channelName: widget.channelName,
+                  channelType: widget.channelType,
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  isRecording: _isRecording,
+                  recordingBar: ComposerRecordingBar(
+                    recordDuration: _recordDuration,
+                    isDark: isDark,
+                    isArabic: isArabic,
+                    onCancel: _cancelRecording,
+                    onSend: _stopAndSendRecording,
+                  ),
+                  isSending: widget.isSending,
+                  isScheduling: widget.isScheduling,
+                  hasContent: hasContent,
+                  isEmojiPickerOpen: _showEmojiPanel,
+                  isSuggestingReply: _isSuggestingReply,
+                  onSmartReply: _handleSmartReplyPrediction,
+                  onOpenCannedResponses: widget.onOpenCannedResponses,
+                  onOpenEmojiPicker: _toggleEmojiPicker,
+                  onOpenAttachmentMenu: _showAttachmentMenu,
+                  onStartRecording: _startRecording,
+                  onSchedule: widget.onSchedule != null
+                      ? _handleSchedule
+                      : null,
+                  onSend: _handleSend,
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
+                child: Row(
+                  children: [
+                    InkWell(
+                      onTap: () =>
+                          setState(() => _isPrivateNote = !_isPrivateNote),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            HugeIcon(
+                              icon: HugeIcons.strokeRoundedNote01,
+                              size: 14,
+                              color: _isPrivateNote
+                                  ? const Color(0xFFD97706)
+                                  : textPrimary,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 5),
+                            Text(
+                              _isPrivateNote
+                                  ? (isArabic
+                                        ? 'إلغاء الملاحظة'
+                                        : 'Cancel note')
+                                  : (isArabic ? 'إضافة ملاحظة' : 'Add note'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: _isPrivateNote
+                                    ? const Color(0xFFD97706)
+                                    : textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const Spacer(),
-                  InkWell(
-                    onTap: _handleSummarize,
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const HugeIcon(
-                            icon: HugeIcons.strokeRoundedSparkles,
-                            size: 15,
-                            color: Color(0xFF7C3AED),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            isArabic ? 'تلخيص AI' : 'AI Summary',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF7C3AED),
+                    const Spacer(),
+                    InkWell(
+                      onTap: _handleSummarize,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const HugeIcon(
+                              icon: HugeIcons.strokeRoundedSparkles,
+                              size: 14,
+                              color: Color(0xFF8B5CF6),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Text(
+                              isArabic ? 'تلخيص' : 'Summarize',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF8B5CF6),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+              if (_showEmojiPanel && !isRestricted)
+                ComposerEmojiPicker(
+                  onSelectEmoji: insertText,
+                  onBackspace: _handleEmojiBackspace,
+                ),
+            ],
+          ),
         ),
       ),
     );

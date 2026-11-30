@@ -173,11 +173,11 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
-    final bgColor = isDark ? const Color(0xFF18181B) : Colors.white;
-    final cardColor = isDark ? const Color(0xFF27272A) : const Color(0xFFF8FAFC);
-    final borderColor = isDark ? const Color(0xFF3F3F46) : const Color(0xFFE2E8F0);
-    final textPrimary = isDark ? Colors.white : const Color(0xFF0F172A);
-    final textSecondary = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final bgColor = isDark ? AppColors.darkCard : Colors.white;
+    final cardColor = isDark ? AppColors.darkSurface : AppColors.lightSolid3;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final textPrimary = isDark ? AppColors.textLightPrimary : AppColors.textDarkPrimary;
+    final textSecondary = isDark ? AppColors.textLightSecondary : AppColors.textDarkSecondary;
 
     final query = _searchController.text.trim().toLowerCase();
     final filtered = query.isEmpty
@@ -187,45 +187,32 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                 (w.description?.toLowerCase().contains(query) ?? false);
           }).toList();
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.62,
-      minChildSize: 0.4,
-      maxChildSize: 0.9,
-      expand: false,
-      builder: (context, scrollController) {
-        return Container(
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-          ),
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+      ),
+      child: Material(
+        color: bgColor,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(height: 10.h),
               Container(
-                width: 38.w,
+                width: 36.w,
                 height: 4.h,
                 decoration: BoxDecoration(
                   color: borderColor,
-                  borderRadius: BorderRadius.circular(2.r),
+                  borderRadius: BorderRadius.circular(999),
                 ),
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 8.h),
                 child: Row(
                   children: [
-                    Container(
-                      padding: EdgeInsets.all(6.r),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD97706).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8.r),
-                      ),
-                      child: Icon(
-                        Icons.bolt_rounded,
-                        color: const Color(0xFFD97706),
-                        size: 20.r,
-                      ),
-                    ),
-                    SizedBox(width: 10.w),
                     Expanded(
                       child: Text(
                         _pendingInputWorkflow != null
@@ -233,7 +220,7 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                             : (isArabic ? 'اختصارات الورك فلو' : 'Workflow shortcuts'),
                         style: TextStyle(
                           fontSize: 16.sp,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                           color: textPrimary,
                         ),
                       ),
@@ -246,13 +233,15 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                     else
                       IconButton(
                         icon: Icon(Icons.close_rounded, color: textSecondary, size: 20.r),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                   ],
                 ),
               ),
               Divider(height: 1, color: borderColor),
-              Expanded(
+              Flexible(
                 child: _pendingInputWorkflow != null
                     ? _buildInputsForm(
                         _pendingInputWorkflow!,
@@ -261,25 +250,28 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                         borderColor: borderColor,
                       )
                     : ListView(
-                        controller: scrollController,
-                        padding: EdgeInsets.all(16.r),
+                        shrinkWrap: true,
+                        padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 16.h),
                         children: [
                           TextField(
                             controller: _searchController,
                             onChanged: (_) => setState(() {}),
+                            style: TextStyle(fontSize: 13.5.sp, color: textPrimary),
                             decoration: InputDecoration(
                               hintText: isArabic
                                   ? 'ابحث في الاختصارات...'
                                   : 'Search shortcuts...',
+                              hintStyle: TextStyle(fontSize: 13.sp, color: textSecondary),
                               prefixIcon: Icon(
                                 Icons.search_rounded,
                                 color: textSecondary,
-                                size: 20.r,
+                                size: 18.r,
                               ),
+                              isDense: true,
                               filled: true,
                               fillColor: cardColor,
                               contentPadding: EdgeInsets.symmetric(
-                                horizontal: 14.w,
+                                horizontal: 12.w,
                                 vertical: 10.h,
                               ),
                               border: OutlineInputBorder(
@@ -341,26 +333,19 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                                 textSecondary: textSecondary,
                               ),
                             ),
-                          SizedBox(height: 16.h),
-                          Divider(height: 1, color: borderColor),
-                          SizedBox(height: 14.h),
-                          Text(
-                            isArabic ? 'مسارات العمل النشطة' : 'Active workflows',
-                            style: TextStyle(
-                              fontSize: 13.5.sp,
-                              fontWeight: FontWeight.bold,
-                              color: textPrimary,
-                            ),
-                          ),
-                          SizedBox(height: 8.h),
-                          if (_activeRuns.isEmpty)
+                          if (_activeRuns.isNotEmpty) ...[
+                            SizedBox(height: 16.h),
+                            Divider(height: 1, color: borderColor),
+                            SizedBox(height: 14.h),
                             Text(
-                              isArabic
-                                  ? 'لا توجد مسارات عمل نشطة لهذه المحادثة.'
-                                  : 'No active workflows for this contact.',
-                              style: TextStyle(fontSize: 12.5.sp, color: textSecondary),
-                            )
-                          else
+                              isArabic ? 'مسارات العمل النشطة' : 'Active workflows',
+                              style: TextStyle(
+                                fontSize: 13.5.sp,
+                                fontWeight: FontWeight.bold,
+                                color: textPrimary,
+                              ),
+                            ),
+                            SizedBox(height: 8.h),
                             ..._activeRuns.map(
                               (run) => Container(
                                 margin: EdgeInsets.only(bottom: 8.h),
@@ -415,13 +400,14 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                                 ),
                               ),
                             ),
+                          ],
                         ],
                       ),
               ),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
@@ -446,13 +432,13 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
         onTap: isStarting ? null : () => _handleSelectShortcut(workflow),
         borderRadius: BorderRadius.circular(12.r),
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
           child: Row(
             children: [
               Icon(
                 Icons.bolt_rounded,
                 color: const Color(0xFFD97706),
-                size: 20.r,
+                size: 18.r,
               ),
               SizedBox(width: 10.w),
               Expanded(
@@ -472,7 +458,7 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                       Text(
                         workflow.description!,
                         style: TextStyle(
-                          fontSize: 12.sp,
+                          fontSize: 11.5.sp,
                           color: textSecondary,
                         ),
                       ),
@@ -491,7 +477,7 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
                 Icon(
                   isArabic ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
                   color: textSecondary,
-                  size: 20.r,
+                  size: 18.r,
                 ),
             ],
           ),
@@ -510,6 +496,7 @@ class _WorkflowShortcutsSheetState extends State<WorkflowShortcutsSheet> {
     return Form(
       key: _formKey,
       child: ListView(
+        shrinkWrap: true,
         padding: EdgeInsets.all(16.r),
         children: [
           ...workflow.inputs.map((input) {

@@ -126,9 +126,11 @@ class WorkspaceAccountTile extends StatelessWidget {
                 )
               else
                 Icon(
-                  Icons.arrow_forward_ios_rounded,
+                  Directionality.of(context) == TextDirection.rtl
+                      ? Icons.chevron_left_rounded
+                      : Icons.chevron_right_rounded,
                   color: textSecondary.withValues(alpha: 0.5),
-                  size: 14,
+                  size: 18,
                 ),
             ],
           ),

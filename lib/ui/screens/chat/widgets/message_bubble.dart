@@ -31,6 +31,10 @@ class MessageBubble extends StatelessWidget {
   final void Function(Message message, String emoji)? onReact;
   final ValueChanged<Message>? onViewReactions;
   final bool isHighlighted;
+  final bool isAiFallback;
+  final bool showSenderBadge;
+  final bool isGroupedWithPrev;
+  final bool isGroupedWithNext;
 
   const MessageBubble({
     super.key,
@@ -49,6 +53,10 @@ class MessageBubble extends StatelessWidget {
     this.onReact,
     this.onViewReactions,
     this.isHighlighted = false,
+    this.isAiFallback = false,
+    this.showSenderBadge = true,
+    this.isGroupedWithPrev = false,
+    this.isGroupedWithNext = false,
   });
 
   @override
@@ -141,6 +149,10 @@ class MessageBubble extends StatelessWidget {
         channel: channel,
         onRetry: onRetry,
         onScrollToMessage: onScrollToMessage,
+        isAiFallback: isAiFallback,
+        showSenderBadge: showSenderBadge,
+        isGroupedWithPrev: isGroupedWithPrev,
+        isGroupedWithNext: isGroupedWithNext,
       );
     }
 
@@ -154,6 +166,10 @@ class MessageBubble extends StatelessWidget {
         onRetry: onRetry,
         onScrollToMessage: onScrollToMessage,
         onViewReactions: onViewReactions,
+        isAiFallback: isAiFallback,
+        showSenderBadge: showSenderBadge,
+        isGroupedWithPrev: isGroupedWithPrev,
+        isGroupedWithNext: isGroupedWithNext,
       );
     }
 
@@ -166,6 +182,9 @@ class MessageBubble extends StatelessWidget {
       isArabic: isArabic,
       onScrollToMessage: onScrollToMessage,
       onViewReactions: onViewReactions,
+      showSenderBadge: showSenderBadge,
+      isGroupedWithPrev: isGroupedWithPrev,
+      isGroupedWithNext: isGroupedWithNext,
     );
   }
 }

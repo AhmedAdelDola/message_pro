@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
@@ -95,13 +94,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     super.dispose();
   }
 
-  Future<void> _openExternally() async {
-    final uri = Uri.tryParse(widget.videoUrl);
-    if (uri != null && await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
-
   String _formatDuration(Duration d) {
     final mins = d.inMinutes;
     final secs = d.inSeconds % 60;
@@ -140,11 +132,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 controller.setVolume(_isMuted ? 0.0 : 1.0);
               },
             ),
-          IconButton(
-            icon: const Icon(Icons.open_in_new_rounded),
-            tooltip: isArabic ? 'فتح في تطبيق خارجي' : 'Open externally',
-            onPressed: _openExternally,
-          ),
         ],
       ),
       body: SafeArea(
@@ -187,24 +174,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                                   ),
                                 ],
                                 const SizedBox(height: 16),
-                                Wrap(
-                                  spacing: 10,
-                                  children: [
-                                    ElevatedButton.icon(
-                                      onPressed: _initPlayer,
-                                      icon: const Icon(Icons.refresh_rounded, size: 18),
-                                      label: Text(isArabic ? 'إعادة المحاولة' : 'Retry'),
-                                    ),
-                                    OutlinedButton.icon(
-                                      onPressed: _openExternally,
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: Colors.white,
-                                        side: const BorderSide(color: Colors.white38),
-                                      ),
-                                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                                      label: Text(isArabic ? 'فتح خارجياً' : 'Open externally'),
-                                    ),
-                                  ],
+                                ElevatedButton.icon(
+                                  onPressed: _initPlayer,
+                                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                                  label: Text(isArabic ? 'إعادة المحاولة' : 'Retry'),
                                 ),
                               ],
                             ),

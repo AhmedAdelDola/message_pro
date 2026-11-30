@@ -19,6 +19,9 @@ class IncomingBubbleView extends StatelessWidget {
   final bool isArabic;
   final ValueChanged<int>? onScrollToMessage;
   final ValueChanged<Message>? onViewReactions;
+  final bool showSenderBadge;
+  final bool isGroupedWithPrev;
+  final bool isGroupedWithNext;
 
   const IncomingBubbleView({
     super.key,
@@ -30,6 +33,9 @@ class IncomingBubbleView extends StatelessWidget {
     required this.isArabic,
     this.onScrollToMessage,
     this.onViewReactions,
+    this.showSenderBadge = true,
+    this.isGroupedWithPrev = false,
+    this.isGroupedWithNext = false,
   });
 
   @override
@@ -38,9 +44,26 @@ class IncomingBubbleView extends StatelessWidget {
     final textColor = isDark
         ? const Color(0xFFFAFAFA)
         : const Color(0xFF0D0D0D);
+    final hasReferral = message.referral != null && message.referral!.hasContent;
+    final isEdgeToEdge = !message.isDeleted &&
+        (hasReferral || BubbleAttachmentsView.hasEdgeToEdgeMedia(message));
+    final isMediaOnly = !message.isDeleted &&
+        !hasReferral &&
+        message.cleanContent.isEmpty &&
+        message.attachments.isNotEmpty &&
+        message.attachments.every(
+          (a) =>
+              BubbleAttachmentsView.isImageAttachment(a) ||
+              BubbleAttachmentsView.isVideoAttachment(a),
+        );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      padding: EdgeInsets.fromLTRB(
+        12,
+        isGroupedWithPrev ? 1 : 3,
+        12,
+        isGroupedWithNext ? 1 : 3,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -48,20 +71,22 @@ class IncomingBubbleView extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              AvatarWidget(
-                avatarUrl: contactThumbnail,
-                name: contactName,
-                size: 28,
-              ),
+              showSenderBadge
+                  ? AvatarWidget(
+                      avatarUrl: contactThumbnail,
+                      name: contactName,
+                      size: 28,
+                    )
+                  : const SizedBox(width: 28),
               const SizedBox(width: 6),
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: MediaQuery.of(context).size.width * 0.78,
                 ),
                 child: Container(
-                  padding:
-                      (message.referral != null && message.referral!.hasContent)
-                      ? const EdgeInsets.fromLTRB(6, 6, 6, 8)
+                  clipBehavior: isEdgeToEdge ? Clip.antiAlias : Clip.none,
+                  padding: isEdgeToEdge
+                      ? EdgeInsets.zero
                       : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: bubbleBg,
@@ -122,35 +147,98 @@ class IncomingBubbleView extends StatelessWidget {
                           // Quoted Reply Preview
                           if (repliedMessage != null ||
                               message.inReplyToId != null)
-                            BubbleQuotedPreview(
-                              repliedMessage: repliedMessage,
-                              inReplyToId: message.inReplyToId,
-                              isDark: isDark,
-                              isArabic: isArabic,
-                              isOutgoing: false,
-                              onScrollToMessage: onScrollToMessage,
+                            Padding(
+                              padding: isEdgeToEdge
+                                  ? const EdgeInsets.fromLTRB(12, 8, 12, 4)
+                                  : EdgeInsets.zero,
+                              child: BubbleQuotedPreview(
+                                repliedMessage: repliedMessage,
+                                inReplyToId: message.inReplyToId,
+                                isDark: isDark,
+                                isArabic: isArabic,
+                                isOutgoing: false,
+                                onScrollToMessage: onScrollToMessage,
+                              ),
                             ),
 
                           // Ad Referral Card (if message is from a Meta / WhatsApp Click-to-Chat ad)
-                          if (message.referral != null &&
-                              message.referral!.hasContent) ...[
+                          if (hasReferral)
                             BubbleAdReferralCard(
                               referral: message.referral!,
                               messageContent: message.cleanContent,
                               isDark: isDark,
                               isArabic: isArabic,
                             ),
-                            const SizedBox(height: 6),
-                          ],
 
                           // Attachments
-                          if (message.attachments.isNotEmpty) ...[
-                            BubbleAttachmentsView(
-                              message: message,
-                              isOutgoing: false,
-                            ),
-                            const SizedBox(height: 6),
-                          ],
+                          if (message.attachments.isNotEmpty)
+                            isMediaOnly
+                                ? Stack(
+                                    children: [
+                                      BubbleAttachmentsView(
+                                        message: message,
+                                        isOutgoing: false,
+                                      ),
+                                      Positioned(
+                                        right: 8,
+                                        bottom: 8,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(alpha: 0.55),
+                                            borderRadius: BorderRadius.circular(10),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (message.isEdited) ...[
+                                                Text(
+                                                  isArabic ? 'مُعدلة ' : 'Edited ',
+                                                  style: const TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontStyle: FontStyle.italic,
+                                                    color: Colors.white70,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 2),
+                                              ],
+                                              Text(
+                                                BubbleHelpers.formatTime(
+                                                  message.createdAt,
+                                                  isArabic,
+                                                ),
+                                                textDirection: isArabic
+                                                    ? TextDirection.rtl
+                                                    : TextDirection.ltr,
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : BubbleAttachmentsView(
+                                    message: message,
+                                    isOutgoing: false,
+                                  ),
+
+                          // Padded body (text, link preview, timestamp)
+                          if (!isMediaOnly)
+                          Padding(
+                            padding: isEdgeToEdge
+                                ? const EdgeInsets.fromLTRB(12, 6, 12, 8)
+                                : EdgeInsets.zero,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
 
                           // Content & Link Preview
                           if (message.cleanContent.isNotEmpty) ...[
@@ -204,41 +292,43 @@ class IncomingBubbleView extends StatelessWidget {
                               },
                             ),
                           ],
-                        ],
-
-                        const SizedBox(height: 4),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (message.isEdited) ...[
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (message.isEdited) ...[
+                                  Text(
+                                    isArabic ? 'مُعدلة ' : 'Edited ',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontStyle: FontStyle.italic,
+                                      color: Color(0xFF80838D),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                ],
                                 Text(
-                                  isArabic ? 'مُعدلة ' : 'Edited ',
+                                  BubbleHelpers.formatTime(
+                                    message.createdAt,
+                                    isArabic,
+                                  ),
+                                  textDirection: isArabic
+                                      ? TextDirection.rtl
+                                      : TextDirection.ltr,
                                   style: const TextStyle(
-                                    fontSize: 9.5,
-                                    fontStyle: FontStyle.italic,
+                                    fontSize: 10,
                                     color: Color(0xFF80838D),
                                   ),
                                 ),
-                                const SizedBox(width: 2),
                               ],
-                              Text(
-                                BubbleHelpers.formatTime(
-                                  message.createdAt,
-                                  isArabic,
-                                ),
-                                textDirection: isArabic
-                                    ? TextDirection.rtl
-                                    : TextDirection.ltr,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: Color(0xFF80838D),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

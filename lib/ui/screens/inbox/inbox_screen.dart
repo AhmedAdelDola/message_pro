@@ -57,6 +57,14 @@ class _InboxScreenState extends State<InboxScreen> {
     });
   }
 
+  bool _isUnreplied(Conversation c) {
+    final last = c.lastMessage;
+    if (last == null) return c.unreadCount > 0;
+    if (last.isOutgoing && !last.isPrivateNote) return false;
+    if (last.isIncoming) return true;
+    return c.unreadCount > 0;
+  }
+
   void _onScroll() {
     if (_scrollController.hasClients) {
       final maxScroll = _scrollController.position.maxScrollExtent;
@@ -78,25 +86,28 @@ class _InboxScreenState extends State<InboxScreen> {
       return;
     }
 
-    setState(() {});
+    setState(() {
+      _searchResults = [];
+    });
 
-    _searchDebounce = Timer(const Duration(milliseconds: 350), () async {
+    _searchDebounce = Timer(const Duration(milliseconds: 900), () async {
       setState(() => _isSearchingServer = true);
       try {
         final res = await context.read<ConversationCubit>().searchConversations(
           trimmed,
         );
-        if (mounted) {
-          res.fold(
-            (_) => setState(() => _isSearchingServer = false),
-            (list) => setState(() {
-              _searchResults = list;
-              _isSearchingServer = false;
-            }),
-          );
-        }
+        if (!mounted || _searchController.text.trim() != trimmed) return;
+        res.fold(
+          (_) => setState(() => _isSearchingServer = false),
+          (list) => setState(() {
+            _searchResults = list;
+            _isSearchingServer = false;
+          }),
+        );
       } catch (_) {
-        if (mounted) setState(() => _isSearchingServer = false);
+        if (mounted && _searchController.text.trim() == trimmed) {
+          setState(() => _isSearchingServer = false);
+        }
       }
     });
   }
@@ -457,9 +468,19 @@ class _InboxScreenState extends State<InboxScreen> {
                   var conversations = cubit.filteredConversations;
 
                   if (_unrepliedOnly) {
-                    conversations = conversations
-                        .where((c) => c.unreadCount > 0)
-                        .toList();
+                    conversations = conversations.where(_isUnreplied).toList();
+                    if (conversations.length < 10 &&
+                        state.hasMore &&
+                        !state.isLoadingMore &&
+                        !state.isLoading) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          context
+                              .read<ConversationCubit>()
+                              .loadMoreConversations();
+                        }
+                      });
+                    }
                   }
 
                   final isAllTab =
@@ -479,23 +500,29 @@ class _InboxScreenState extends State<InboxScreen> {
                       _searchController.text.trim().isNotEmpty) {
                     final query = _searchController.text.toLowerCase().trim();
                     final Map<int, Conversation> combined = {};
+                    // Keep all server search results (may match older messages inside the chat)
                     for (final c in _searchResults) {
                       combined[c.id] = c;
                     }
-                    for (final c in conversations) {
-                      combined[c.id] = c;
-                    }
-                    conversations = combined.values.where((c) {
+                    // Also include local matches from already-loaded conversations
+                    for (final c in state.conversations) {
+                      if (combined.containsKey(c.id)) continue;
                       final name = c.contact.name.toLowerCase();
                       final snippet = (c.lastMessage?.content ?? '')
                           .toLowerCase();
                       final email = (c.contact.email ?? '').toLowerCase();
                       final phone = (c.contact.phoneNumber ?? '').toLowerCase();
-                      return name.contains(query) ||
+                      if (name.contains(query) ||
                           snippet.contains(query) ||
                           email.contains(query) ||
-                          phone.contains(query);
-                    }).toList();
+                          phone.contains(query)) {
+                        combined[c.id] = c;
+                      }
+                    }
+                    conversations = combined.values.toList()
+                      ..sort((a, b) => _sortBy == 'oldest'
+                          ? a.updatedAt.compareTo(b.updatedAt)
+                          : b.updatedAt.compareTo(a.updatedAt));
                   }
 
                   return InboxConversationsListView(

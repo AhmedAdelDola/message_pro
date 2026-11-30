@@ -233,55 +233,51 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
   @override
   Widget build(BuildContext context) {
     final isOutgoing = widget.isOutgoing;
-    final secondaryColor = isOutgoing ? Colors.white70 : Colors.black54;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final secondaryColor = isOutgoing
+        ? Colors.white70
+        : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B));
     final sliderActiveColor = isOutgoing ? Colors.white : const Color(0xFF4162E3);
-    final sliderInactiveColor = isOutgoing ? Colors.white30 : Colors.black12;
+    final sliderInactiveColor = isOutgoing
+        ? Colors.white.withValues(alpha: 0.32)
+        : (isDark ? Colors.white24 : Colors.black12);
 
     // Use millisecond precision for silky-smooth progress tracking
     final totalMs = _duration.inMilliseconds > 0 ? _duration.inMilliseconds.toDouble() : 1.0;
     final currentMs = _position.inMilliseconds.toDouble().clamp(0.0, totalMs);
 
-    String durationLabel;
-    if (_playerState != PlayerState.playing &&
-        _playerState != PlayerState.paused &&
-        _position == Duration.zero) {
-      durationLabel = _duration > Duration.zero ? _formatDuration(_duration) : '00:00';
-    } else {
-      durationLabel =
-          '${_formatDuration(_position)} / ${_duration > Duration.zero ? _formatDuration(_duration) : "--:--"}';
-    }
+    final isPlayingOrPaused = _playerState == PlayerState.playing ||
+        _playerState == PlayerState.paused ||
+        _position > Duration.zero;
+    final durationLabel = isPlayingOrPaused
+        ? _formatDuration(_position)
+        : (_duration > Duration.zero ? _formatDuration(_duration) : '00:00');
 
-    return Container(
-      constraints: const BoxConstraints(minWidth: 230, maxWidth: 300),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: isOutgoing ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFF1F5F9),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isOutgoing ? Colors.white24 : const Color(0xFFE2E8F0),
-          width: 0.8,
-        ),
-      ),
+    return SizedBox(
+      width: 235,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // Play / Pause button
-              InkWell(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: _togglePlayPause,
-                borderRadius: BorderRadius.circular(20),
                 child: Container(
-                  width: 36,
-                  height: 36,
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    color: isOutgoing ? Colors.white.withValues(alpha: 0.25) : const Color(0xFF4162E3),
+                    color: isOutgoing
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : const Color(0xFF4162E3),
                     shape: BoxShape.circle,
                   ),
                   child: _isLoading
                       ? const Padding(
-                          padding: EdgeInsets.all(9),
+                          padding: EdgeInsets.all(10),
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
                             color: Colors.white,
@@ -292,55 +288,71 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
                           color: Colors.white,
-                          size: 22,
+                          size: 24,
                         ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
 
-              // Interactive Voice Waveform (Replaces standard Slider)
+              // Waveform + compact duration below
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: VoiceWaveformWidget(
-                    progress: totalMs > 0 ? (currentMs / totalMs).clamp(0.0, 1.0) : 0.0,
-                    seedKey: widget.audioUrl,
-                    activeColor: sliderActiveColor,
-                    inactiveColor: sliderInactiveColor,
-                    height: 28,
-                    onSeek: (ratio) async {
-                      _isSeeking = true;
-                      final targetMs = (ratio * totalMs).round();
-                      setState(() {
-                        _position = Duration(milliseconds: targetMs);
-                      });
-                      try {
-                        await _player.seek(Duration(milliseconds: targetMs));
-                      } catch (_) {}
-                      _isSeeking = false;
-                    },
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    VoiceWaveformWidget(
+                      progress: totalMs > 0 ? (currentMs / totalMs).clamp(0.0, 1.0) : 0.0,
+                      seedKey: widget.audioUrl,
+                      activeColor: sliderActiveColor,
+                      inactiveColor: sliderInactiveColor,
+                      height: 26,
+                      onSeek: (ratio) async {
+                        _isSeeking = true;
+                        final targetMs = (ratio * totalMs).round();
+                        setState(() {
+                          _position = Duration(milliseconds: targetMs);
+                        });
+                        try {
+                          await _player.seek(Duration(milliseconds: targetMs));
+                        } catch (_) {}
+                        _isSeeking = false;
+                      },
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      durationLabel,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: secondaryColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
 
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
 
-              // Speed button (1x / 1.5x / 2x)
-              InkWell(
+              // Speed pill (1x / 1.5x / 2x)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: _toggleSpeed,
-                borderRadius: BorderRadius.circular(12),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isOutgoing ? Colors.white24 : const Color(0xFFE2E8F0),
+                    color: isOutgoing
+                        ? Colors.white.withValues(alpha: 0.2)
+                        : (isDark ? const Color(0xFF262930) : const Color(0xFFE2E8F0)),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     '${_playbackSpeed == 1.0 ? "1" : _playbackSpeed == 1.5 ? "1.5" : "2"}x',
                     style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: isOutgoing ? Colors.white : const Color(0xFF334155),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: isOutgoing
+                          ? Colors.white
+                          : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155)),
                     ),
                   ),
                 ),
@@ -348,68 +360,26 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
             ],
           ),
 
-          // Duration display & Voice Note label
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.mic_rounded,
-                        size: 13,
-                        color: secondaryColor,
-                      ),
-                      const SizedBox(width: 3),
-                      Flexible(
-                        child: Text(
-                          widget.fileName ?? 'Voice Note',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: secondaryColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  durationLabel,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: secondaryColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // AI Transcript if present (matching web interface)
+          // AI Transcript if present
           if (widget.transcribedText != null && widget.transcribedText!.trim().isNotEmpty) ...[
             const SizedBox(height: 6),
             Container(
-              padding: const EdgeInsets.all(8),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
-                color: isOutgoing ? Colors.black12 : Colors.white,
+                color: isOutgoing
+                    ? Colors.black.withValues(alpha: 0.14)
+                    : (isDark ? const Color(0xFF202228) : const Color(0xFFF8FAFC)),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: isOutgoing ? Colors.white12 : const Color(0xFFE2E8F0),
-                  width: 0.6,
-                ),
               ),
               child: Text(
                 widget.transcribedText!,
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: isOutgoing ? Colors.white.withValues(alpha: 0.9) : const Color(0xFF1E293B),
-                  height: 1.3,
+                  color: isOutgoing
+                      ? Colors.white.withValues(alpha: 0.92)
+                      : (isDark ? const Color(0xFFE2E8F0) : const Color(0xFF1E293B)),
+                  height: 1.35,
                 ),
               ),
             ),

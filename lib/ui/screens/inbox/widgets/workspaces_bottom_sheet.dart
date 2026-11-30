@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../core/constants/app_colors.dart';
 import '../../../../data/models/user.dart';
 import '../../../../logic/auth/auth_cubit.dart';
 import '../../../../logic/auth/auth_state.dart';
@@ -19,14 +20,14 @@ class WorkspacesBottomSheet extends StatelessWidget {
     required VoidCallback onWorkspaceSwitched,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? const Color(0xFF161616) : Colors.white;
+    final cardBg = isDark ? AppColors.darkCard : Colors.white;
 
     return showModalBottomSheet(
       context: context,
       backgroundColor: cardBg,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (_) =>
           WorkspacesBottomSheet(onWorkspaceSwitched: onWorkspaceSwitched),
@@ -38,14 +39,14 @@ class WorkspacesBottomSheet extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     final textPrimary = isDark
-        ? const Color(0xFFFAFAFA)
-        : const Color(0xFF0D0D0D);
+        ? AppColors.textLightPrimary
+        : AppColors.textDarkPrimary;
     final textSecondary = isDark
-        ? const Color(0xFF94A3B8)
-        : const Color(0xFF64748B);
+        ? AppColors.textLightSecondary
+        : AppColors.textDarkSecondary;
     final borderColor = isDark
-        ? const Color(0xFF262626)
-        : const Color(0xFFE5E7EB);
+        ? AppColors.darkBorder
+        : AppColors.lightBorder;
 
     return BlocBuilder<AuthCubit, AuthState>(
       builder: (context, authState) {
@@ -55,16 +56,16 @@ class WorkspacesBottomSheet extends StatelessWidget {
 
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Center(
                   child: Container(
-                    width: 40,
+                    width: 38,
                     height: 4,
-                    margin: const EdgeInsets.only(bottom: 16),
+                    margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
                       color: isDark
                           ? const Color(0xFF333333)
@@ -75,20 +76,6 @@ class WorkspacesBottomSheet extends StatelessWidget {
                 ),
                 Row(
                   children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF4162E3).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.business_rounded,
-                        color: Color(0xFF4162E3),
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,8 +83,8 @@ class WorkspacesBottomSheet extends StatelessWidget {
                           Text(
                             isArabic ? 'مساحات العمل' : 'Workspaces',
                             style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
                               color: textPrimary,
                             ),
                           ),
@@ -117,11 +104,13 @@ class WorkspacesBottomSheet extends StatelessWidget {
                     IconButton(
                       icon: const Icon(Icons.close_rounded, size: 20),
                       color: textSecondary,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
                       onPressed: () => Navigator.pop(context),
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
                 if (accounts.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 24),

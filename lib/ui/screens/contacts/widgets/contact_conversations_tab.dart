@@ -159,7 +159,12 @@ class ContactConversationsTab extends StatelessWidget {
                         ),
                       )
                     : null,
-                trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                trailing: Icon(
+                  Directionality.of(context) == TextDirection.rtl
+                      ? Icons.chevron_left_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 20,
+                ),
               ),
             ),
           );

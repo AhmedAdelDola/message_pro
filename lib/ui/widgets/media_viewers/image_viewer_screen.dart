@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class ImageViewerScreen extends StatefulWidget {
   final List<String> imageUrls;
@@ -90,14 +89,6 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
     }
   }
 
-  Future<void> _openExternal() async {
-    final currentUrl = widget.imageUrls[_currentIndex];
-    final uri = Uri.tryParse(currentUrl);
-    if (uri != null && await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final hasMultiple = widget.imageUrls.length > 1;
@@ -126,13 +117,6 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
               ),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.open_in_browser_rounded),
-            tooltip: 'فتح في المتصفح',
-            onPressed: _openExternal,
-          ),
-        ],
       ),
       body: PageView.builder(
         controller: _pageController,

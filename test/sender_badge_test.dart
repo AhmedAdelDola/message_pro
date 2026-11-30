@@ -68,6 +68,74 @@ void main() {
       expect(msg.isSentByAgent, isFalse);
       expect(msg.isSentFromPlatform, isTrue);
     });
+
+    test('Identifies AI Agent message with ai_agent sender_type and custom name', () {
+      final msg = Message.fromJson({
+        'id': 5,
+        'message_type': 1,
+        'content': 'AI response',
+        'sender': {
+          'id': 19,
+          'name': 'Nour',
+          'type': 'ai_agent',
+        },
+      });
+
+      expect(msg.isBot, isTrue);
+      expect(msg.isSentByAgent, isFalse);
+      expect(msg.isSentFromPlatform, isFalse);
+    });
+
+    test('Identifies AI message from content_attributes map/flags and top-level source', () {
+      final msgWithMapAttr = Message.fromJson({
+        'id': 6,
+        'message_type': 1,
+        'content': 'AI map attr',
+        'content_attributes': {
+          'ai_agent': {'id': 19, 'name': 'Sales'},
+        },
+      });
+      expect(msgWithMapAttr.isBot, isTrue);
+
+      final msgWithTopLevelSource = Message.fromJson({
+        'id': 7,
+        'message_type': 1,
+        'content': 'AI top-level source',
+        'source': 'ai_agent',
+      });
+      expect(msgWithTopLevelSource.isBot, isTrue);
+
+      final msgWithSenderIsBot = Message.fromJson({
+        'id': 8,
+        'message_type': 1,
+        'content': 'AI sender flag',
+        'sender': {
+          'id': 20,
+          'name': 'Helper',
+          'is_bot': true,
+        },
+      });
+      expect(msgWithSenderIsBot.isBot, isTrue);
+    });
+
+    test('Matches standalone AI name without false positives on human names', () {
+      final aiMsg = Message.fromJson({
+        'id': 9,
+        'message_type': 1,
+        'content': 'Hi',
+        'sender': {'name': 'Antigravity AI'},
+      });
+      expect(aiMsg.isBot, isTrue);
+
+      final humanMsg = Message.fromJson({
+        'id': 10,
+        'message_type': 1,
+        'content': 'Hi',
+        'sender': {'name': 'Zainab'},
+      });
+      expect(humanMsg.isBot, isFalse);
+      expect(humanMsg.isSentByAgent, isTrue);
+    });
   });
 
   group('Sender Badge Widget Tests', () {
@@ -194,6 +262,58 @@ void main() {
       expect(tooltipFinder, findsWidgets);
 
       final tooltip = tester.widget<Tooltip>(tooltipFinder.first);
+      expect(tooltip.message, 'رد آلي / بوت');
+    });
+
+    testWidgets('Renders Bot badge even when bot has senderAvatar', (tester) async {
+      final msg = Message(
+        id: 105,
+        content: 'AI response with avatar',
+        messageType: 1,
+        createdAt: DateTime.now(),
+        senderName: 'Sales AI',
+        senderAvatar: 'https://example.com/bot.png',
+        senderType: 'ai_agent',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageBubble(
+              message: msg,
+              channel: 'Channel::Whatsapp',
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byIcon(Icons.smart_toy_outlined), findsOneWidget);
+      final tooltip = tester.widget<Tooltip>(find.byType(Tooltip).first);
+      expect(tooltip.message, 'رد آلي / بوت');
+    });
+
+    testWidgets('Renders Bot badge when isAiFallback is true for senderless message', (tester) async {
+      final msg = Message(
+        id: 106,
+        content: 'AI echo without sender',
+        messageType: 1,
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageBubble(
+              message: msg,
+              channel: 'Channel::Whatsapp',
+              isAiFallback: true,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byIcon(Icons.smart_toy_outlined), findsOneWidget);
+      final tooltip = tester.widget<Tooltip>(find.byType(Tooltip).first);
       expect(tooltip.message, 'رد آلي / بوت');
     });
   });

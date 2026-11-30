@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../core/constants/app_colors.dart';
+import 'media_viewers/image_viewer_screen.dart';
 
 class AvatarWidget extends StatelessWidget {
   final String? avatarUrl;
@@ -11,6 +12,7 @@ class AvatarWidget extends StatelessWidget {
   final bool isOnline;
   final bool showStatus;
   final String? availabilityStatus;
+  final bool openOnTap;
 
   const AvatarWidget({
     super.key,
@@ -21,7 +23,14 @@ class AvatarWidget extends StatelessWidget {
     this.isOnline = false,
     this.showStatus = false,
     this.availabilityStatus,
+    this.openOnTap = false,
   });
+
+  static String _firstChar(String input) {
+    final iterator = input.runes.iterator;
+    if (!iterator.moveNext()) return '';
+    return String.fromCharCode(iterator.current);
+  }
 
   String get _initials {
     final clean = name.trim();
@@ -29,10 +38,11 @@ class AvatarWidget extends StatelessWidget {
     final parts = clean.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';
     if (parts.length == 1) {
-      return parts[0].isNotEmpty ? parts[0][0].toUpperCase() : '?';
+      final ch = _firstChar(parts[0]);
+      return ch.isNotEmpty ? ch.toUpperCase() : '?';
     }
-    final firstChar = parts[0].isNotEmpty ? parts[0][0] : '';
-    final secondChar = parts[1].isNotEmpty ? parts[1][0] : '';
+    final firstChar = _firstChar(parts[0]);
+    final secondChar = _firstChar(parts[1]);
     final res = '$firstChar$secondChar'.trim();
     return res.isNotEmpty ? res.toUpperCase() : '?';
   }
@@ -54,8 +64,9 @@ class AvatarWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double responsiveSize = size.r;
+    final hasValidUrl = avatarUrl != null && avatarUrl!.isNotEmpty;
 
-    return Stack(
+    final avatarStack = Stack(
       clipBehavior: Clip.none,
       children: [
         Container(
@@ -135,6 +146,20 @@ class AvatarWidget extends StatelessWidget {
           ),
       ],
     );
+
+    if (openOnTap && hasValidUrl) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => ImageViewerScreen.open(
+          context,
+          imageUrl: avatarUrl!,
+          title: name,
+        ),
+        child: avatarStack,
+      );
+    }
+
+    return avatarStack;
   }
 
   Color _resolveStatusColor() {

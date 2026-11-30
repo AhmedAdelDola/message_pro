@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:hugeicons/hugeicons.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../logic/conversation/conversation_cubit.dart';
 import '../chat_screen.dart';
@@ -174,18 +173,18 @@ class _StartDirectChatSheetState extends State<StartDirectChatSheet> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
-    final cardBg = isDark ? const Color(0xFF161616) : Colors.white;
+    final cardBg = isDark ? AppColors.darkCard : Colors.white;
     final textPrimary = isDark ? AppColors.textLightPrimary : AppColors.textDarkPrimary;
     final textSecondary = isDark ? AppColors.textLightSecondary : AppColors.textDarkSecondary;
     final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final inputBg = isDark ? const Color(0xFF1E2024) : const Color(0xFFF1F5F9);
+    final inputBg = isDark ? AppColors.darkSurface : AppColors.lightSolid3;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+    return Material(
+      color: cardBg,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -193,35 +192,19 @@ class _StartDirectChatSheetState extends State<StartDirectChatSheet> {
           // Drag handle
           Center(
             child: Container(
-              width: 44,
+              width: 38,
               height: 4,
-              margin: const EdgeInsets.only(bottom: 16),
+              margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF333333) : const Color(0xFFE2E8F0),
+                color: borderColor,
                 borderRadius: BorderRadius.circular(999),
               ),
             ),
           ),
 
-          // Title & Icon
+          // Title
           Row(
             children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: const Center(
-                  child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedBubbleChatAdd,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,8 +212,8 @@ class _StartDirectChatSheetState extends State<StartDirectChatSheet> {
                     Text(
                       isArabic ? 'بدء محادثة برقم جديد' : 'Start Chat With Number',
                       style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                         color: textPrimary,
                       ),
                     ),
@@ -512,6 +495,7 @@ class _StartDirectChatSheetState extends State<StartDirectChatSheet> {
           ),
         ],
       ),
+    ),
     );
   }
 }

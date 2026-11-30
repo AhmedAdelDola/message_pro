@@ -18,6 +18,10 @@ class TemplateBubbleView extends StatelessWidget {
   final String? channel;
   final VoidCallback? onRetry;
   final ValueChanged<int>? onScrollToMessage;
+  final bool isAiFallback;
+  final bool showSenderBadge;
+  final bool isGroupedWithPrev;
+  final bool isGroupedWithNext;
 
   const TemplateBubbleView({
     super.key,
@@ -28,6 +32,10 @@ class TemplateBubbleView extends StatelessWidget {
     this.channel,
     this.onRetry,
     this.onScrollToMessage,
+    this.isAiFallback = false,
+    this.showSenderBadge = true,
+    this.isGroupedWithPrev = false,
+    this.isGroupedWithNext = false,
   });
 
   Widget _buildCopyButton(BuildContext context) {
@@ -139,7 +147,12 @@ class TemplateBubbleView extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: EdgeInsets.fromLTRB(
+        10,
+        isGroupedWithPrev ? 1 : 4,
+        10,
+        isGroupedWithNext ? 1 : 4,
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -322,7 +335,13 @@ class TemplateBubbleView extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          OutgoingSenderBadge(message: message, channel: channel),
+          showSenderBadge
+              ? OutgoingSenderBadge(
+                  message: message,
+                  channel: channel,
+                  isAiFallback: isAiFallback,
+                )
+              : const SizedBox(width: 26),
         ],
       ),
     );

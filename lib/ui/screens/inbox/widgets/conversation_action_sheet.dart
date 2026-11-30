@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../data/models/conversation.dart';
+import '../../../widgets/open_conversation_icon.dart';
 
 class ConversationActionSheet extends StatelessWidget {
   final Conversation conversation;
@@ -86,10 +87,15 @@ class ConversationActionSheet extends StatelessWidget {
           ),
           // Resolve / Reopen
           _buildActionRow(
-            icon: Icon(
-              Icons.check_circle_outline_rounded,
-              color: conversation.status == 'resolved' ? AppColors.success : textPrimary,
-            ),
+            icon: conversation.status == 'resolved'
+                ? const OpenConversationIcon(
+                    size: 20,
+                    color: AppColors.success,
+                  )
+                : Icon(
+                    Icons.check_circle_outline_rounded,
+                    color: textPrimary,
+                  ),
             label: conversation.status == 'resolved'
                 ? (isArabic ? 'إعادة فتح المحادثة' : 'Reopen Conversation')
                 : (isArabic ? 'إغلاق المحادثة' : 'Close Conversation'),

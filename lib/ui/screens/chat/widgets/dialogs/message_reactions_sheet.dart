@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../../core/constants/app_colors.dart';
 import '../../../../../data/models/message.dart';
 import '../../../../../logic/chat/chat_cubit.dart';
 import '../../../../widgets/avatar_widget.dart';
@@ -19,7 +20,7 @@ class MessageReactionsSheet extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return showModalBottomSheet(
       context: context,
-      backgroundColor: isDark ? const Color(0xFF161616) : Colors.white,
+      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -32,6 +33,8 @@ class MessageReactionsSheet extends StatelessWidget {
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final chatCubit = context.read<ChatCubit>();
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final textSecondary = isDark ? AppColors.textLightSecondary : AppColors.textDarkSecondary;
 
     return SafeArea(
       child: Column(
@@ -42,8 +45,8 @@ class MessageReactionsSheet extends StatelessWidget {
             height: 4,
             margin: const EdgeInsets.symmetric(vertical: 10),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF31343A) : const Color(0xFFEAEAEA),
-              borderRadius: BorderRadius.circular(2),
+              color: borderColor,
+              borderRadius: BorderRadius.circular(999),
             ),
           ),
           Padding(
@@ -52,18 +55,15 @@ class MessageReactionsSheet extends StatelessWidget {
               children: [
                 Text(
                   isArabic ? 'التفاعلات على الرسالة' : 'Message Reactions',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                 ),
                 const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF4162E3).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${message.reactions.length}',
-                    style: const TextStyle(color: Color(0xFF4162E3), fontWeight: FontWeight.bold),
+                Text(
+                  '${message.reactions.length}',
+                  style: TextStyle(
+                    color: textSecondary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],

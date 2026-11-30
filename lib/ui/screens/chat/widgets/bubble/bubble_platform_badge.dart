@@ -134,12 +134,14 @@ class OutgoingSenderBadge extends StatelessWidget {
   final Message message;
   final String? channel;
   final double size;
+  final bool isAiFallback;
 
   const OutgoingSenderBadge({
     super.key,
     required this.message,
     this.channel,
     this.size = 26,
+    this.isAiFallback = false,
   });
 
   @override
@@ -151,7 +153,18 @@ class OutgoingSenderBadge extends StatelessWidget {
     Widget badgeContent;
     String tooltipMsg;
 
-    if (message.isSentByAgent || (message.senderAvatar != null && message.senderAvatar!.isNotEmpty)) {
+    if (message.isBot || isAiFallback) {
+      tooltipMsg = 'رد آلي / بوت';
+      badgeContent = CircleAvatar(
+        radius: size / 2,
+        backgroundColor: const Color(0xFFEFF6FF),
+        child: Icon(
+          Icons.smart_toy_outlined,
+          size: size * 0.58,
+          color: const Color(0xFF3B82F6),
+        ),
+      );
+    } else if (message.isSentByAgent || (message.senderAvatar != null && message.senderAvatar!.isNotEmpty)) {
       final name = message.senderName?.trim();
       tooltipMsg = (name != null && name.isNotEmpty) ? name : 'موظف';
       if (message.senderAvatar != null && message.senderAvatar!.isNotEmpty) {
@@ -165,7 +178,7 @@ class OutgoingSenderBadge extends StatelessWidget {
           backgroundColor: const Color(0xFF4162E3).withValues(alpha: 0.15),
           child: Text(
             (name != null && name.isNotEmpty)
-                ? name[0].toUpperCase()
+                ? String.fromCharCode(name.runes.first).toUpperCase()
                 : 'A',
             style: TextStyle(
               fontSize: size * 0.42,
@@ -175,17 +188,6 @@ class OutgoingSenderBadge extends StatelessWidget {
           ),
         );
       }
-    } else if (message.isBot) {
-      tooltipMsg = 'رد آلي / بوت';
-      badgeContent = CircleAvatar(
-        radius: size / 2,
-        backgroundColor: const Color(0xFFEFF6FF),
-        child: Icon(
-          Icons.smart_toy_outlined,
-          size: size * 0.58,
-          color: const Color(0xFF3B82F6),
-        ),
-      );
     } else {
       final chLower = effectiveChannel.toLowerCase();
       if (chLower.contains('whatsapp')) {

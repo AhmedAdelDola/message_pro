@@ -21,22 +21,35 @@ class CannedResponsesSheet extends StatelessWidget {
       constraints: BoxConstraints(
         maxHeight: 0.65.sh,
       ),
-      padding: EdgeInsets.symmetric(vertical: 16.h),
+      padding: EdgeInsets.only(top: 10.h, bottom: 16.h),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Center(
+            child: Container(
+              width: 36.w,
+              height: 4.h,
+              margin: EdgeInsets.only(bottom: 8.h),
+              decoration: BoxDecoration(
+                color: Colors.grey.withValues(alpha: 0.3),
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w),
+            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 6.h),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   'الردود الجاهزة (Canned Responses)',
-                  style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 15.5.sp, fontWeight: FontWeight.w700),
                 ),
                 IconButton(
-                  icon: Icon(Icons.close, size: 22.r),
+                  icon: Icon(Icons.close_rounded, size: 20.r),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
@@ -49,8 +62,9 @@ class CannedResponsesSheet extends StatelessWidget {
               child: Center(child: Text('لا توجد ردود جاهزة حالياً', style: TextStyle(fontSize: 14.sp))),
             )
           else
-            Expanded(
+            Flexible(
               child: ListView.separated(
+                shrinkWrap: true,
                 itemCount: responses.length,
                 separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (context, index) {
