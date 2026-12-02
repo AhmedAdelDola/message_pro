@@ -34,6 +34,7 @@ class ActionCableClient {
   int _reconnectAttempts = 0;
   int _connectionEpoch = 0;
   DateTime? _lastServerActivityAt;
+  DateTime? _connectingStartedAt;
 
   String? _lastPubSubToken;
   int? _lastAccountId;
@@ -90,6 +91,7 @@ class ActionCableClient {
     _lastCustomWsUrl = customWsUrl;
     _manualDisconnect = false;
     _isConnecting = true;
+    _connectingStartedAt = DateTime.now();
 
     final epoch = ++_connectionEpoch;
 
@@ -116,8 +118,9 @@ class ActionCableClient {
       _channel = channel;
 
       // Wait for the TCP/WebSocket handshake to actually complete before
-      // marking connected or subscribing.
-      await channel.ready;
+      // marking connected or subscribing (bounded so a zombie socket never
+      // leaves _isConnecting stuck true forever).
+      await channel.ready.timeout(const Duration(seconds: 10));
 
       if (_manualDisconnect || epoch != _connectionEpoch || _channel != channel) {
         try {
@@ -332,7 +335,14 @@ class ActionCableClient {
         _lastUserId == null) {
       return;
     }
-    if (_isConnecting) return;
+    if (_isConnecting) {
+      final started = _connectingStartedAt;
+      if (started == null ||
+          DateTime.now().difference(started) < const Duration(seconds: 12)) {
+        return;
+      }
+      // Stuck handshake: fall through and reset the connection.
+    }
 
     final last = _lastServerActivityAt;
     final isStale = !_isConnected ||

@@ -408,14 +408,6 @@ class InboxConversationsListView extends StatelessWidget {
                     }
                   },
                   onLongPress: () => onLongPress(conv),
-                )
-                .animate()
-                .fadeIn(duration: 250.ms, curve: Curves.easeOut)
-                .slideY(
-                  begin: 0.05,
-                  end: 0,
-                  duration: 250.ms,
-                  curve: Curves.easeOut,
                 );
           },
         ),

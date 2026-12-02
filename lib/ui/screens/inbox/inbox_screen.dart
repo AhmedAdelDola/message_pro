@@ -43,6 +43,7 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _isSearchingServer = false;
 
   String _activeKey = 'all';
+  int _lastAutoPaginatedTotal = -1;
 
   @override
   void initState() {
@@ -453,11 +454,11 @@ class _InboxScreenState extends State<InboxScreen> {
               ),
 
             // Live progress bar directly above conversations
-            LinearHeaderLoader(
-              isLoading:
-                  context.watch<ConversationCubit>().state.isLoading ||
-                  context.watch<ConversationCubit>().state.isLoadingMore ||
-                  _isSearchingServer,
+            BlocSelector<ConversationCubit, ConversationState, bool>(
+              selector: (s) => s.isLoading || s.isLoadingMore,
+              builder: (context, isBusy) => LinearHeaderLoader(
+                isLoading: isBusy || _isSearchingServer,
+              ),
             ),
 
             // Conversations List View
@@ -472,7 +473,10 @@ class _InboxScreenState extends State<InboxScreen> {
                     if (conversations.length < 10 &&
                         state.hasMore &&
                         !state.isLoadingMore &&
-                        !state.isLoading) {
+                        !state.isLoading &&
+                        state.errorMessage == null &&
+                        _lastAutoPaginatedTotal != state.conversations.length) {
+                      _lastAutoPaginatedTotal = state.conversations.length;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (mounted) {
                           context
@@ -481,6 +485,8 @@ class _InboxScreenState extends State<InboxScreen> {
                         }
                       });
                     }
+                  } else {
+                    _lastAutoPaginatedTotal = -1;
                   }
 
                   final isAllTab =
