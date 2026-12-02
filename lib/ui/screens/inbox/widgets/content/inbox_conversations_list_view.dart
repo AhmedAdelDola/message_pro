@@ -255,10 +255,9 @@ class InboxConversationsListView extends StatelessWidget {
     final hasExactMatch =
         isPhoneQuery &&
         conversations.any((c) {
-          final cPhone = (c.contact.phoneNumber ?? '').replaceAll(
-            RegExp(r'[\s\-\(\)\.]'),
-            '',
-          );
+          final cPhone = (c.contact.phoneNumber ?? '')
+              .replaceAll(RegExp(r'[\s\-\(\)\.]'), '')
+              .replaceAll('+', '');
           final sPhone = cleanSearchNumber.replaceAll('+', '');
           return cPhone.isNotEmpty &&
               (cPhone.endsWith(sPhone) || sPhone.endsWith(cPhone));

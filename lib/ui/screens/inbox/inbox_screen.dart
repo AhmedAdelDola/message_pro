@@ -58,6 +58,17 @@ class _InboxScreenState extends State<InboxScreen> {
     });
   }
 
+  String _normalizeSearchQueryForServer(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
+    if (cleaned.length >= 5 && RegExp(r'^\+?[0-9]+$').hasMatch(cleaned)) {
+      if (cleaned.startsWith('00') && cleaned.length > 7) {
+        return '+${cleaned.substring(2)}';
+      }
+      return cleaned;
+    }
+    return raw;
+  }
+
   bool _isUnreplied(Conversation c) {
     final last = c.lastMessage;
     if (last == null) return c.unreadCount > 0;
@@ -94,8 +105,9 @@ class _InboxScreenState extends State<InboxScreen> {
     _searchDebounce = Timer(const Duration(milliseconds: 900), () async {
       setState(() => _isSearchingServer = true);
       try {
+        final serverQuery = _normalizeSearchQueryForServer(trimmed);
         final res = await context.read<ConversationCubit>().searchConversations(
-          trimmed,
+          serverQuery,
         );
         if (!mounted || _searchController.text.trim() != trimmed) return;
         res.fold(
@@ -511,6 +523,10 @@ class _InboxScreenState extends State<InboxScreen> {
                       combined[c.id] = c;
                     }
                     // Also include local matches from already-loaded conversations
+                    final cleanQueryDigits = query.replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
+                    final isPhoneQuery = cleanQueryDigits.length >= 5 &&
+                        RegExp(r'^\+?[0-9]+$').hasMatch(cleanQueryDigits);
+                    final queryDigitsNoPlus = cleanQueryDigits.replaceAll('+', '');
                     for (final c in state.conversations) {
                       if (combined.containsKey(c.id)) continue;
                       final name = c.contact.name.toLowerCase();
@@ -518,10 +534,18 @@ class _InboxScreenState extends State<InboxScreen> {
                           .toLowerCase();
                       final email = (c.contact.email ?? '').toLowerCase();
                       final phone = (c.contact.phoneNumber ?? '').toLowerCase();
+                      final phoneDigits = phone
+                          .replaceAll(RegExp(r'[\s\-\(\)\.]'), '')
+                          .replaceAll('+', '');
+                      final phoneMatches = phone.contains(query) ||
+                          (isPhoneQuery &&
+                              phoneDigits.isNotEmpty &&
+                              (phoneDigits.contains(queryDigitsNoPlus) ||
+                                  queryDigitsNoPlus.endsWith(phoneDigits)));
                       if (name.contains(query) ||
                           snippet.contains(query) ||
                           email.contains(query) ||
-                          phone.contains(query)) {
+                          phoneMatches) {
                         combined[c.id] = c;
                       }
                     }
