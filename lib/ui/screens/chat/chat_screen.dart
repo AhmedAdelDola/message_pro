@@ -874,6 +874,9 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
 
     return BlocConsumer<ChatCubit, ChatState>(
       listener: (context, state) {
+        if (state.status.isNotEmpty && state.status != _status) {
+          setState(() => _status = state.status);
+        }
         if (state.messages.isEmpty) return;
 
         final newLastId = state.messages.last.id;

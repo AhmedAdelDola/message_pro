@@ -61,6 +61,7 @@ Future<void> initDI() async {
           ws: sl(),
           contactLastSeenAt: param1.contactLastSeenAt,
           initialScheduledMessages: param1.scheduledMessages,
+          initialStatus: param1.status,
         );
       }
       final convId = param1 is int ? param1 : (int.tryParse(param1?.toString() ?? '') ?? 0);

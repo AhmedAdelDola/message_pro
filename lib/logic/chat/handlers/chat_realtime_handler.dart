@@ -81,6 +81,7 @@ class ChatRealtimeHandler {
     required void Function(String userName) onTypingOff,
     required void Function() onReconnected,
     void Function(ScheduledMessage scheduled)? onScheduledMessageUpdated,
+    void Function(String status)? onConversationStatusChanged,
   }) {
     _reconnectSub = ws.onReconnected.listen((_) => onReconnected());
 
@@ -89,7 +90,9 @@ class ChatRealtimeHandler {
       final payload = event.data;
 
       final isConversationLevelEvent = name == 'conversation.contact_last_seen_at' ||
-          name == 'conversation.read';
+          name == 'conversation.read' ||
+          name == 'conversation.status_changed' ||
+          name == 'conversation.updated';
 
       if (!isEventForThisChat(payload, allowTopLevelId: isConversationLevelEvent)) {
         return;
@@ -137,6 +140,18 @@ class ChatRealtimeHandler {
           final user = payload['user'];
           final name = user is Map ? user['name']?.toString() ?? 'User' : 'Customer';
           onTypingOff(name);
+        }
+      } else if (name == 'conversation.status_changed' || name == 'conversation.updated') {
+        final raw = payload['conversation'] is Map
+            ? payload['conversation'] as Map
+            : payload;
+        final rawConvId = raw['id'] ?? payload['conversation_id'] ?? payload['id'];
+        final convId = rawConvId is int ? rawConvId : int.tryParse(rawConvId?.toString() ?? '');
+        if (convId == null || convId == conversationId) {
+          final status = raw['status']?.toString().trim();
+          if (status != null && status.isNotEmpty) {
+            onConversationStatusChanged?.call(status);
+          }
         }
       } else if (name == 'scheduled_message.updated') {
         final rawConvId = payload['conversation_id'] ?? payload['conversation']?['id'];

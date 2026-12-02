@@ -112,10 +112,16 @@ class ConversationRealtimeHandler {
     void Function(Conversation conv, bool hasExplicitPin) onConversationUpdated,
   ) {
     try {
-      final conv = Conversation.fromJson(Map<String, dynamic>.from(payload));
+      final raw = payload['conversation'] is Map
+          ? Map<String, dynamic>.from(payload['conversation'] as Map)
+          : Map<String, dynamic>.from(payload);
+      final conv = Conversation.fromJson(raw);
       if (!isEventForCurrentAccount(payload, conv.accountId)) return;
       if (conv.id > 0) {
-        final hasExplicitPin = payload.containsKey('isPinned') ||
+        final hasExplicitPin = raw.containsKey('isPinned') ||
+            raw.containsKey('is_pinned') ||
+            raw.containsKey('pinned') ||
+            payload.containsKey('isPinned') ||
             payload.containsKey('is_pinned') ||
             payload.containsKey('pinned');
         onConversationUpdated(conv, hasExplicitPin);

@@ -153,8 +153,25 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   void _handleConversationUpdated(Conversation conv, bool hasExplicitPin) {
     final existing = _findConversationById(conv.id);
-    if (existing == null) return;
-    final merged = hasExplicitPin ? conv : conv.copyWith(isPinned: existing.isPinned);
+    if (existing == null) {
+      if (ConversationFilterHelper.matchesStatusFilter(conv, state.status)) {
+        if (conv.contact.id == 0 || conv.lastMessage == null) {
+          _fetchAndInsertMissingConversation(conv.id, conv.lastMessage);
+        } else {
+          _enqueueRealtimeConversation(conv, moveToTop: true);
+        }
+      }
+      return;
+    }
+    final merged = conv.copyWith(
+      isPinned: hasExplicitPin ? conv.isPinned : existing.isPinned,
+      lastMessage: conv.lastMessage ?? existing.lastMessage,
+    );
+    if (conv.status != existing.status) {
+      _pendingConvUpdates.remove(merged.id);
+      _applyConversationBatch({merged.id: merged}, moveToTop: false);
+      return;
+    }
     _enqueueRealtimeConversation(merged, moveToTop: false);
   }
 

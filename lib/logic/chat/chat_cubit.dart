@@ -50,12 +50,14 @@ class ChatCubit extends Cubit<ChatState> {
     this.contactLastSeenAt,
     ScheduledMessageService? scheduledService,
     List<ScheduledMessage> initialScheduledMessages = const [],
+    String initialStatus = 'open',
   })  : _scheduledService = scheduledService ?? ScheduledMessageService(),
         super(() {
           final cached = _initCachedMessages(repo, conversationId);
           return ChatState(
             conversationId: conversationId,
             messages: cached,
+            status: initialStatus,
             scheduledMessages: initialScheduledMessages
                 .where((s) => s.isPending)
                 .toList(),
@@ -115,6 +117,11 @@ class ChatCubit extends Cubit<ChatState> {
         reconcileScheduledMessages();
       },
       onScheduledMessageUpdated: _handleRealtimeScheduledMessageUpdated,
+      onConversationStatusChanged: (newStatus) {
+        if (state.status != newStatus) {
+          emit(state.copyWith(status: newStatus));
+        }
+      },
     );
   }
 
