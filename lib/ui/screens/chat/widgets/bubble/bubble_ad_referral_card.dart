@@ -26,17 +26,32 @@ class BubbleAdReferralCard extends StatelessWidget {
         : (isArabic ? 'إعلان فيسبوك / واتساب' : 'Sponsored Meta Ad');
     final body = referral.body?.trim();
     final sourceUrl = referral.sourceUrl;
-    final videoUrl = referral.videoUrl;
+    final videoUrl = referral.videoUrl?.trim();
     final targetUrl = (sourceUrl != null && sourceUrl.isNotEmpty) ? sourceUrl : videoUrl;
-    final isVideo = referral.mediaType == 'video' || (videoUrl != null && videoUrl.isNotEmpty);
+    final videoLower = videoUrl?.toLowerCase() ?? '';
+    final videoIsActuallyImage = videoLower.contains('.jpg') ||
+        videoLower.contains('.jpeg') ||
+        videoLower.contains('.png') ||
+        videoLower.contains('.webp');
+    final isVideo = referral.mediaType == 'video' ||
+        (videoUrl != null && videoUrl.isNotEmpty && !videoIsActuallyImage);
 
     String? imageUrl = referral.imageUrl?.trim();
+    if ((imageUrl == null || imageUrl.isEmpty) &&
+        videoUrl != null &&
+        videoUrl.isNotEmpty &&
+        videoIsActuallyImage) {
+      imageUrl = videoUrl;
+    }
     if (imageUrl != null && imageUrl.isNotEmpty && imageUrl.startsWith('/')) {
       imageUrl = '${AppConfig.defaultBaseUrl}$imageUrl';
     }
 
-    final platformName = referral.platform?.toLowerCase() == 'facebook'
-        ? (isArabic ? 'إعلان فيسبوك (واتساب)' : 'Facebook Ad (CTWA)')
+    final isFb = referral.platform?.toLowerCase() == 'facebook';
+    final platformName = isFb
+        ? (referral.ctwaClid != null && referral.ctwaClid!.isNotEmpty
+            ? (isArabic ? 'إعلان فيسبوك (واتساب)' : 'Facebook Ad (CTWA)')
+            : (isArabic ? 'إعلان فيسبوك' : 'Facebook Ad'))
         : (isArabic ? 'إعلان فيسبوك / واتساب' : 'Meta Ad');
 
     final dividerColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
@@ -175,6 +190,18 @@ class BubbleAdReferralCard extends StatelessWidget {
                       ),
                     );
                   },
+                ),
+              ],
+              if (referral.sourceId != null && referral.sourceId!.trim().isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  'Ad ID: ${referral.sourceId!.trim()}',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontFamily: 'monospace',
+                    color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
+                  ),
                 ),
               ],
               Padding(

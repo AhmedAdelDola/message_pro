@@ -109,7 +109,7 @@ class ChatMessageList extends StatelessWidget {
     final result = <int>{};
 
     for (final msg in messages) {
-      if (msg.isActivity) {
+      if (msg.isActivity && !(msg.referral != null && msg.referral!.hasContent)) {
         final assignedToAi = _parseAssignmentActivity(msg);
         if (assignedToAi != null) {
           aiActive = assignedToAi;
@@ -189,7 +189,7 @@ class ChatMessageList extends StatelessWidget {
     int idx = 0;
     while (idx < messages.length) {
       final msg = messages[idx];
-      if (msg.isActivity) {
+      if (msg.isActivity && !(msg.referral != null && msg.referral!.hasContent)) {
         final group = <Message>[msg];
         int j = idx + 1;
         while (j < messages.length &&

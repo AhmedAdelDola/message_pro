@@ -99,18 +99,52 @@ class MessageReferral {
 
   bool get hasContent =>
       (headline != null && headline!.trim().isNotEmpty) ||
+      (sourceId != null && sourceId!.trim().isNotEmpty) ||
       (sourceUrl != null && sourceUrl!.trim().isNotEmpty) ||
       (imageUrl != null && imageUrl!.trim().isNotEmpty) ||
       (videoUrl != null && videoUrl!.trim().isNotEmpty) ||
       (ctwaClid != null && ctwaClid!.trim().isNotEmpty);
 
   factory MessageReferral.fromJson(Map<String, dynamic> json) {
+    final adsCtx = json['ads_context_data'] is Map
+        ? json['ads_context_data'] as Map
+        : null;
+    final rawSource =
+        (json['source_type'] ?? json['sourceType'] ?? json['source'] ?? json['type'])
+            ?.toString();
+    final rawPlatform = json['platform']?.toString() ??
+        ((adsCtx != null || rawSource?.toUpperCase() == 'ADS') ? 'facebook' : null);
+
     return MessageReferral(
-      headline: (json['headline'] ?? json['title'] ?? json['header'] ?? json['name'])?.toString(),
-      body: (json['body'] ?? json['description'] ?? json['text'] ?? json['caption'] ?? json['ad_body'])?.toString(),
-      sourceType: (json['source_type'] ?? json['sourceType'] ?? json['type'])?.toString(),
-      sourceUrl: (json['source_url'] ?? json['sourceUrl'] ?? json['url'] ?? json['link'] ?? json['ad_url'])?.toString(),
-      sourceId: (json['source_id'] ?? json['sourceId'] ?? json['ad_id'] ?? json['id'])?.toString(),
+      headline: (json['headline'] ??
+              json['title'] ??
+              json['header'] ??
+              json['name'] ??
+              json['ad_title'] ??
+              json['ad_name'] ??
+              adsCtx?['ad_title'] ??
+              adsCtx?['title'])
+          ?.toString(),
+      body: (json['body'] ??
+              json['description'] ??
+              json['text'] ??
+              json['caption'] ??
+              json['ad_body'] ??
+              adsCtx?['ad_body'])
+          ?.toString(),
+      sourceType: rawSource,
+      sourceUrl: (json['source_url'] ??
+              json['sourceUrl'] ??
+              json['url'] ??
+              json['link'] ??
+              json['ad_url'] ??
+              adsCtx?['ad_url'])
+          ?.toString(),
+      sourceId: (json['source_id'] ??
+              json['sourceId'] ??
+              json['ad_id'] ??
+              json['id'])
+          ?.toString(),
       imageUrl: (json['thumbnail_url'] ??
               json['image_url'] ??
               json['imageUrl'] ??
@@ -118,11 +152,15 @@ class MessageReferral {
               json['media_url'] ??
               json['mediaUrl'] ??
               json['picture'] ??
-              json['preview_url'])
+              json['preview_url'] ??
+              json['photo_url'] ??
+              adsCtx?['photo_url'] ??
+              adsCtx?['image_url'])
           ?.toString(),
-      videoUrl: (json['video_url'] ?? json['videoUrl'])?.toString(),
+      videoUrl: (json['video_url'] ?? json['videoUrl'] ?? adsCtx?['video_url'])
+          ?.toString(),
       mediaType: (json['media_type'] ?? json['mediaType'])?.toString(),
-      platform: json['platform']?.toString(),
+      platform: rawPlatform,
       ctwaClid: (json['ctwa_clid'] ?? json['ctwaClid'])?.toString(),
     );
   }
@@ -860,15 +898,62 @@ class Message {
 
     MessageReferral? ref;
     final wa = cAttr['whatsapp'];
+    final fb = cAttr['facebook'] ?? cAttr['messenger'] ?? cAttr['instagram'];
     dynamic rawRef;
     if (wa is Map) {
       rawRef = wa['ad_referral'] ?? wa['referral'];
     }
-    rawRef ??= cAttr['ad_referral'] ??
+    if (rawRef == null && fb is Map) {
+      rawRef = fb['ad_referral'] ?? fb['referral'] ?? fb['ad'];
+      if (rawRef == null &&
+          (fb['ad_id'] != null ||
+              fb['ads_context_data'] != null ||
+              fb['ad_title'] != null ||
+              fb['ad_name'] != null)) {
+        rawRef = fb;
+      }
+    }
+    rawRef ??= cAttr['meta_ad_referral'] ??
+        cAttr['ad_referral'] ??
         cAttr['referral'] ??
         cAttr['referral_params'] ??
+        cAttr['referral_data'] ??
+        cAttr['ad_context'] ??
+        cAttr['facebook_ad'] ??
+        cAttr['fb_ad'] ??
+        cAttr['meta_ad'] ??
+        cAttr['meta_ad_data'] ??
+        cAttr['ad_data'] ??
+        cAttr['ad'] ??
+        aAttr['meta_ad_referral'] ??
         aAttr['ad_referral'] ??
-        aAttr['referral'];
+        aAttr['referral'] ??
+        aAttr['referral_params'] ??
+        aAttr['referral_data'] ??
+        aAttr['ad_context'] ??
+        aAttr['facebook_ad'] ??
+        aAttr['fb_ad'] ??
+        aAttr['meta_ad'] ??
+        aAttr['meta_ad_data'] ??
+        aAttr['ad_data'] ??
+        aAttr['ad'] ??
+        json['meta_ad_referral'] ??
+        json['ad_referral'] ??
+        json['referral'] ??
+        json['referral_params'];
+    if (rawRef == null &&
+        (cAttr['ad_id'] != null ||
+            cAttr['ads_context_data'] != null ||
+            cAttr['ad_title'] != null ||
+            cAttr['ad_name'] != null)) {
+      rawRef = cAttr;
+    } else if (rawRef == null &&
+        (aAttr['ad_id'] != null ||
+            aAttr['ads_context_data'] != null ||
+            aAttr['ad_title'] != null ||
+            aAttr['ad_name'] != null)) {
+      rawRef = aAttr;
+    }
 
     if (rawRef is String && rawRef.trim().startsWith('{')) {
       try {

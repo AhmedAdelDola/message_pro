@@ -64,7 +64,8 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
 
-    final isActivity = message.isActivity;
+    final hasReferral = message.referral != null && message.referral!.hasContent;
+    final isActivity = message.isActivity && !hasReferral;
     final isPrivate = message.isPrivateNote;
     final isOutgoing = message.isOutgoing;
 
