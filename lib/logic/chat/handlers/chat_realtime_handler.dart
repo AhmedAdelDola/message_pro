@@ -18,8 +18,44 @@ class ChatRealtimeHandler {
     this.accountId,
   });
 
+  int? _extractConversationId(Map<String, dynamic> payload, {bool allowTopLevelId = false}) {
+    final candidates = [
+      payload['conversation_id'],
+      payload['conversation']?['display_id'],
+      payload['conversation']?['id'],
+      if (allowTopLevelId) payload['id'],
+    ];
+    for (final raw in candidates) {
+      if (raw == null) continue;
+      final parsed = raw is int ? raw : int.tryParse(raw.toString());
+      if (parsed != null && parsed > 0) {
+        return parsed;
+      }
+    }
+    return null;
+  }
+
+  bool _matchesConversationId(Map<String, dynamic> payload, {bool allowTopLevelId = false}) {
+    final candidates = [
+      payload['conversation_id'],
+      payload['conversation']?['display_id'],
+      payload['conversation']?['id'],
+      if (allowTopLevelId) payload['id'],
+    ];
+    bool foundAny = false;
+    for (final raw in candidates) {
+      if (raw == null) continue;
+      final parsed = raw is int ? raw : int.tryParse(raw.toString());
+      if (parsed != null && parsed > 0) {
+        foundAny = true;
+        if (parsed == conversationId) return true;
+      }
+    }
+    return !foundAny;
+  }
+
   /// Guards against events belonging to other workspaces or other conversations.
-  bool isEventForThisChat(Map<String, dynamic> payload) {
+  bool isEventForThisChat(Map<String, dynamic> payload, {bool allowTopLevelId = false}) {
     if (accountId != null && accountId! > 0) {
       final eventAccIdRaw = payload['account_id'] ??
           payload['account']?['id'] ??
@@ -33,17 +69,7 @@ class ChatRealtimeHandler {
       }
     }
 
-    final rawConvId = payload['conversation_id'] ??
-        payload['id'] ??
-        payload['conversation']?['id'];
-    if (rawConvId != null) {
-      final parsedConvId = rawConvId is int ? rawConvId : int.tryParse(rawConvId.toString());
-      if (parsedConvId != null && parsedConvId > 0 && parsedConvId != conversationId) {
-        return false;
-      }
-    }
-
-    return true;
+    return _matchesConversationId(payload, allowTopLevelId: allowTopLevelId);
   }
 
   void startListening({
@@ -62,21 +88,22 @@ class ChatRealtimeHandler {
       final name = event.event;
       final payload = event.data;
 
-      if (!isEventForThisChat(payload)) {
+      final isConversationLevelEvent = name == 'conversation.contact_last_seen_at' ||
+          name == 'conversation.read';
+
+      if (!isEventForThisChat(payload, allowTopLevelId: isConversationLevelEvent)) {
         return;
       }
 
       if (name == 'message.created') {
-        final rawConvId = payload['conversation_id'] ?? payload['conversation']?['id'];
-        final convId = rawConvId is int ? rawConvId : int.tryParse(rawConvId?.toString() ?? '');
-        if (convId != null && convId == conversationId) {
+        final convId = _extractConversationId(payload);
+        if (convId != null && _matchesConversationId(payload)) {
           final msg = Message.fromJson(payload);
           onMessageCreated(msg, payload);
         }
       } else if (name == 'message.updated' || name == 'message.reactions_updated') {
-        final rawConvId = payload['conversation_id'] ?? payload['conversation']?['id'];
-        final convId = rawConvId is int ? rawConvId : int.tryParse(rawConvId?.toString() ?? '');
-        if (convId != null && convId == conversationId) {
+        final convId = _extractConversationId(payload);
+        if (convId != null && _matchesConversationId(payload)) {
           final msgData = payload['message'] is Map ? payload['message'] : payload;
           final updatedMsg = Message.fromJson(Map<String, dynamic>.from(msgData));
           onMessageUpdated(updatedMsg);

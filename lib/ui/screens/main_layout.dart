@@ -73,133 +73,127 @@ class MainLayoutState extends State<MainLayout> {
     const activeColor = Color(0xFF4162E3);
     const inactiveColor = Color(0xFF80838D);
 
-    return BlocBuilder<ConversationCubit, ConversationState>(
-      buildWhen: (prev, curr) => prev.conversations != curr.conversations,
-      builder: (context, convState) {
-        final unreadConvs = convState.conversations.fold<int>(
-          0,
-          (sum, c) => sum + c.unreadCount,
-        );
+    final activeAccountId = context.select<AuthCubit, int>(
+      (c) => c.currentUser?.accountId ?? 0,
+    );
 
-        return BlocBuilder<NotificationCubit, NotificationState>(
-          buildWhen: (prev, curr) => prev.notifications != curr.notifications,
-          builder: (context, notifState) {
-            final unreadNotifs = notifState.unreadCount;
-
-            return BlocListener<AuthCubit, AuthState>(
-              listenWhen: (prev, curr) {
-                if (curr is Authenticated) {
-                  if (prev is! Authenticated) return true;
-                  return prev.user.accountId != curr.user.accountId;
-                } else if (curr is Unauthenticated) {
-                  return prev is Authenticated;
-                }
-                return false;
-              },
-              listener: (context, authState) {
-                if (authState is Authenticated) {
-                  context.read<ConversationCubit>().onWorkspaceSwitched(
-                    authState.user.accountId,
-                  );
-                  context.read<NotificationCubit>().loadNotifications();
-                } else if (authState is Unauthenticated) {
-                  context.read<ConversationCubit>().reset();
-                  context.read<NotificationCubit>().reset();
-                }
-              },
-              child: Scaffold(
-                backgroundColor: bgColor,
-                body: IndexedStack(
-                  key: ValueKey(
-                    context.watch<AuthCubit>().currentUser?.accountId ?? 0,
-                  ),
-                  index: _currentIndex,
-                  children: _screens,
-                ),
-                bottomNavigationBar: Container(
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    border: Border(
-                      top: BorderSide(color: borderColor, width: 1),
-                    ),
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8, bottom: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          _buildTabItem(
-                            index: 0,
-                            label: isRTL ? 'المكالمات' : 'Calls',
-                            iconBuilder: (color) => HugeIcon(
-                              icon: HugeIcons.strokeRoundedCall,
-                              color: color,
-                              size: 22,
-                            ),
-                            badgeCount: 0,
-                            activeColor: activeColor,
-                            inactiveColor: inactiveColor,
-                          ),
-                          _buildTabItem(
-                            index: 1,
-                            label: isRTL ? 'جهات الاتصال' : 'Contact',
-                            iconBuilder: (color) => HugeIcon(
-                              icon: HugeIcons.strokeRoundedContact,
-                              color: color,
-                              size: 22,
-                            ),
-                            badgeCount: 0,
-                            activeColor: activeColor,
-                            inactiveColor: inactiveColor,
-                          ),
-                          _buildTabItem(
-                            index: 2,
-                            label: isRTL ? 'المحادثات' : 'Inbox',
-                            iconBuilder: (color) => HugeIcon(
-                              icon: HugeIcons.strokeRoundedInbox,
-                              color: color,
-                              size: 22,
-                            ),
-                            badgeCount: unreadConvs,
-                            activeColor: activeColor,
-                            inactiveColor: inactiveColor,
-                          ),
-                          _buildTabItem(
-                            index: 3,
-                            label: isRTL ? 'الإشعارات' : 'Notification',
-                            iconBuilder: (color) => HugeIcon(
-                              icon: HugeIcons.strokeRoundedNotification01,
-                              color: color,
-                              size: 22,
-                            ),
-                            badgeCount: unreadNotifs,
-                            activeColor: activeColor,
-                            inactiveColor: inactiveColor,
-                          ),
-                          _buildTabItem(
-                            index: 4,
-                            label: isRTL ? 'الإعدادات' : 'Setting',
-                            iconBuilder: (color) => HugeIcon(
-                              icon: HugeIcons.strokeRoundedSettings01,
-                              color: color,
-                              size: 22,
-                            ),
-                            badgeCount: 0,
-                            activeColor: activeColor,
-                            inactiveColor: inactiveColor,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
-        );
+    return BlocListener<AuthCubit, AuthState>(
+      listenWhen: (prev, curr) {
+        if (curr is Authenticated) {
+          if (prev is! Authenticated) return true;
+          return prev.user.accountId != curr.user.accountId;
+        } else if (curr is Unauthenticated) {
+          return prev is Authenticated;
+        }
+        return false;
       },
+      listener: (context, authState) {
+        if (authState is Authenticated) {
+          context.read<ConversationCubit>().onWorkspaceSwitched(
+            authState.user.accountId,
+          );
+          context.read<NotificationCubit>().loadNotifications();
+        } else if (authState is Unauthenticated) {
+          context.read<ConversationCubit>().reset();
+          context.read<NotificationCubit>().reset();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: bgColor,
+        body: IndexedStack(
+          key: ValueKey(activeAccountId),
+          index: _currentIndex,
+          children: _screens,
+        ),
+        bottomNavigationBar: Container(
+          decoration: BoxDecoration(
+            color: bgColor,
+            border: Border(
+              top: BorderSide(color: borderColor, width: 1),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildTabItem(
+                    index: 0,
+                    label: isRTL ? 'المكالمات' : 'Calls',
+                    iconBuilder: (color) => HugeIcon(
+                      icon: HugeIcons.strokeRoundedCall,
+                      color: color,
+                      size: 22,
+                    ),
+                    badgeCount: 0,
+                    activeColor: activeColor,
+                    inactiveColor: inactiveColor,
+                  ),
+                  _buildTabItem(
+                    index: 1,
+                    label: isRTL ? 'جهات الاتصال' : 'Contact',
+                    iconBuilder: (color) => HugeIcon(
+                      icon: HugeIcons.strokeRoundedContact,
+                      color: color,
+                      size: 22,
+                    ),
+                    badgeCount: 0,
+                    activeColor: activeColor,
+                    inactiveColor: inactiveColor,
+                  ),
+                  BlocSelector<ConversationCubit, ConversationState, int>(
+                    selector: (state) => state.conversations.fold<int>(
+                      0,
+                      (sum, c) => sum + c.unreadCount,
+                    ),
+                    builder: (context, unreadConvs) => _buildTabItem(
+                      index: 2,
+                      label: isRTL ? 'المحادثات' : 'Inbox',
+                      iconBuilder: (color) => HugeIcon(
+                        icon: HugeIcons.strokeRoundedInbox,
+                        color: color,
+                        size: 22,
+                      ),
+                      badgeCount: unreadConvs,
+                      activeColor: activeColor,
+                      inactiveColor: inactiveColor,
+                    ),
+                  ),
+                  BlocSelector<NotificationCubit, NotificationState, int>(
+                    selector: (state) => state.unreadCount,
+                    builder: (context, unreadNotifs) => _buildTabItem(
+                      index: 3,
+                      label: isRTL ? 'الإشعارات' : 'Notification',
+                      iconBuilder: (color) => HugeIcon(
+                        icon: HugeIcons.strokeRoundedNotification01,
+                        color: color,
+                        size: 22,
+                      ),
+                      badgeCount: unreadNotifs,
+                      activeColor: activeColor,
+                      inactiveColor: inactiveColor,
+                    ),
+                  ),
+                  _buildTabItem(
+                    index: 4,
+                    label: isRTL ? 'الإعدادات' : 'Setting',
+                    iconBuilder: (color) => HugeIcon(
+                      icon: HugeIcons.strokeRoundedSettings01,
+                      color: color,
+                      size: 22,
+                    ),
+                    badgeCount: 0,
+                    activeColor: activeColor,
+                    inactiveColor: inactiveColor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

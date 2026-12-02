@@ -9,8 +9,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
-import '../../../../core/di/injection_container.dart';
-import '../../../../core/network/api_client.dart';
 import '../../../../data/models/message_template_registry.dart';
 import '../../../../data/models/user.dart';
 import '../../../../data/models/message.dart';
@@ -103,7 +101,7 @@ class ChatComposerState extends State<ChatComposer> {
   String _suggestionQuery = '';
   int _triggerStartPos = -1;
 
-  static const int maxAttachmentsLimit = 5;
+  static const int maxAttachmentsLimit = 10;
 
   void focusInput() {
     _focusNode.requestFocus();
@@ -482,50 +480,52 @@ class ChatComposerState extends State<ChatComposer> {
     if (_isSuggestingReply) return;
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
 
-    int? convId = widget.conversationId;
-    if (convId == null) {
-      try {
-        convId = context.read<ChatCubit>().conversationId;
-      } catch (_) {}
-    }
-    if (convId == null) return;
+    ChatCubit? chatCubit;
+    try {
+      chatCubit = context.read<ChatCubit>();
+    } catch (_) {}
+    if (chatCubit == null) return;
 
     setState(() => _isSuggestingReply = true);
     try {
-      final response = await sl<ApiClient>().post(
-        'ai_assist/tasks/reply_suggestion',
-        data: {'conversation_display_id': convId},
-      );
+      final result = await chatCubit.suggestReply();
       if (!mounted) return;
 
-      final data = response.data;
-      String? suggested;
-      if (data is Map) {
-        final payload = data['payload'];
-        suggested =
-            data['message']?.toString() ??
-            (payload is Map ? payload['message']?.toString() : null) ??
-            data['reply']?.toString();
-      }
-
-      if (suggested != null && suggested.trim().isNotEmpty) {
-        _controller.text = suggested.trim();
-        _controller.selection = TextSelection.collapsed(
-          offset: _controller.text.length,
-        );
-        setState(() {});
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isArabic
-                  ? 'لم يتم العثور على رد مقترح'
-                  : 'No reply suggestion returned',
+      result.fold(
+        (_) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isArabic
+                    ? 'تعذر جلب الرد المقترح'
+                    : 'Failed to fetch reply suggestion',
+              ),
+              backgroundColor: const Color(0xFFEF4444),
+              behavior: SnackBarBehavior.floating,
             ),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+          );
+        },
+        (suggested) {
+          if (suggested != null && suggested.isNotEmpty) {
+            _controller.text = suggested;
+            _controller.selection = TextSelection.collapsed(
+              offset: _controller.text.length,
+            );
+            setState(() {});
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  isArabic
+                      ? 'لم يتم العثور على رد مقترح'
+                      : 'No reply suggestion returned',
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        },
+      );
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -829,24 +829,24 @@ class ChatComposerState extends State<ChatComposer> {
     }
 
     _isSubmitting = true;
-    final pathsToSend = _attachedPaths.isNotEmpty
-        ? List<String>.from(_attachedPaths.take(maxAttachmentsLimit))
-        : null;
-    final inReplyTo = widget.replyingToMessage?.id;
-    final isPrivate = _isPrivateNote;
+    try {
+      final pathsToSend = _attachedPaths.isNotEmpty
+          ? List<String>.from(_attachedPaths.take(maxAttachmentsLimit))
+          : null;
+      final inReplyTo = widget.replyingToMessage?.id;
+      final isPrivate = _isPrivateNote;
 
-    _controller.clear();
-    setState(() {
-      _attachedPaths.clear();
-      _isPrivateNote = false;
-    });
+      _controller.clear();
+      setState(() {
+        _attachedPaths.clear();
+        _isPrivateNote = false;
+      });
 
-    widget.onSend(text, isPrivate, pathsToSend, inReplyTo);
-    widget.onCancelReply?.call();
-
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (mounted) _isSubmitting = false;
-    });
+      widget.onSend(text, isPrivate, pathsToSend, inReplyTo);
+      widget.onCancelReply?.call();
+    } finally {
+      _isSubmitting = false;
+    }
   }
 
   @override

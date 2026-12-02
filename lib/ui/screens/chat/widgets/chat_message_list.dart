@@ -4,6 +4,7 @@ import '../../../../data/models/conversation.dart';
 import '../../../../data/models/message.dart';
 import '../../../../data/models/scheduled_message.dart';
 import '../../../../data/models/user.dart';
+import 'bubble/bubble_attachments_view.dart';
 import 'message_bubble.dart';
 import 'scheduled_messages_panel.dart';
 import 'workflow_steps_group.dart';
@@ -167,6 +168,20 @@ class ChatMessageList extends StatelessWidget {
     return nameA == nameB;
   }
 
+  static bool _isGroupableImageOnlyMessage(Message msg) {
+    if (msg.isActivity ||
+        msg.isDeleted ||
+        msg.status == 'failed' ||
+        msg.isTemplate ||
+        msg.referral != null ||
+        msg.inReplyToId != null) {
+      return false;
+    }
+    if ((msg.content ?? '').trim().isNotEmpty) return false;
+    return msg.attachments.isNotEmpty &&
+        msg.attachments.every(BubbleAttachmentsView.isImageAttachment);
+  }
+
   @override
   Widget build(BuildContext context) {
     final aiFallbackIds = _computeAiFallbackMessageIds(messages, conversation);
@@ -188,12 +203,53 @@ class ChatMessageList extends StatelessWidget {
           continue;
         }
       }
-      listItems.add(
-        ChatSingleMessageItem(
-          msg,
-          isAiFallback: aiFallbackIds.contains(msg.id),
-        ),
+
+      final firstItem = ChatSingleMessageItem(
+        msg,
+        isAiFallback: aiFallbackIds.contains(msg.id),
       );
+
+      if (_isGroupableImageOnlyMessage(msg)) {
+        final albumMsgs = <Message>[msg];
+        final combinedAttachments = List<MessageAttachment>.from(msg.attachments);
+        int j = idx + 1;
+        while (j < messages.length) {
+          final nextMsg = messages[j];
+          if (!_isGroupableImageOnlyMessage(nextMsg)) break;
+          if (nextMsg.private != msg.private) break;
+          if (combinedAttachments.length + nextMsg.attachments.length > 10) {
+            break;
+          }
+          if (nextMsg.createdAt.difference(albumMsgs.last.createdAt).abs() >
+              const Duration(minutes: 2)) {
+            break;
+          }
+          final nextItem = ChatSingleMessageItem(
+            nextMsg,
+            isAiFallback: aiFallbackIds.contains(nextMsg.id),
+          );
+          if (!_isSameSenderGroup(firstItem, nextItem)) break;
+          albumMsgs.add(nextMsg);
+          combinedAttachments.addAll(nextMsg.attachments);
+          j++;
+        }
+        if (albumMsgs.length >= 2) {
+          listItems.add(
+            ChatSingleMessageItem(
+              albumMsgs.first.copyWith(
+                attachments: combinedAttachments,
+                status: albumMsgs.last.status,
+                createdAt: albumMsgs.last.createdAt,
+              ),
+              isAiFallback: firstItem.isAiFallback,
+            ),
+          );
+          idx = j;
+          continue;
+        }
+      }
+
+      listItems.add(firstItem);
       idx++;
     }
 

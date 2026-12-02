@@ -25,6 +25,12 @@ class ChatCubit extends Cubit<ChatState> {
   DateTime? contactLastSeenAt;
   late final ChatRealtimeHandler _realtimeHandler;
   final ScheduledMessageService _scheduledService;
+  static int _tempIdCounter = 0;
+
+  int _nextTempId() {
+    _tempIdCounter = (_tempIdCounter + 1) % 1000;
+    return -(DateTime.now().millisecondsSinceEpoch * 1000 + _tempIdCounter);
+  }
 
   static List<Message> _initCachedMessages(
     IConversationRepository repo,
@@ -298,9 +304,12 @@ class ChatCubit extends Cubit<ChatState> {
     final optimisticIndex = currentMessages.indexWhere((m) {
       if (m.id >= 0) return false;
       if (echoId != null && m.id.toString() == echoId.toString()) return true;
-      if (m.isOutgoing == msg.isOutgoing &&
+      final optimisticText = m.content?.trim() ?? '';
+      final incomingText = msg.content?.trim() ?? '';
+      if (optimisticText.isNotEmpty &&
+          m.isOutgoing == msg.isOutgoing &&
           m.isPrivateNote == msg.isPrivateNote &&
-          (m.content?.trim() ?? '') == (msg.content?.trim() ?? '')) {
+          optimisticText == incomingText) {
         return true;
       }
       return false;
@@ -593,7 +602,7 @@ class ChatCubit extends Cubit<ChatState> {
     List<String>? attachmentPaths,
     int? inReplyToId,
   }) async {
-    final tempId = -DateTime.now().millisecondsSinceEpoch;
+    final tempId = _nextTempId();
     final optimisticMsg = Message(
       id: tempId,
       content: content,
@@ -639,6 +648,8 @@ class ChatCubit extends Cubit<ChatState> {
             'external_error': failure.message,
             'delivery_status': 'failed',
             if (inReplyToId != null) 'in_reply_to': inReplyToId,
+            if (attachmentPaths != null && attachmentPaths.isNotEmpty)
+              'local_attachment_paths': attachmentPaths,
             'echo_id': tempId.toString(),
           },
         );
@@ -806,9 +817,15 @@ class ChatCubit extends Cubit<ChatState> {
         content: message.content ?? tpl?.body ?? '',
       );
     } else {
+      final rawPaths = message.contentAttributes['local_attachment_paths'];
+      final retryPaths = rawPaths is List
+          ? rawPaths.map((e) => e.toString()).toList()
+          : null;
       await sendMessage(
         content: message.content ?? '',
         isPrivate: message.isPrivateNote,
+        attachmentPaths: retryPaths,
+        inReplyToId: message.inReplyToId,
       );
     }
   }
@@ -925,6 +942,9 @@ class ChatCubit extends Cubit<ChatState> {
       contentAttributes: contentAttributes,
     );
   }
+
+  Future<Either<Failure, String?>> suggestReply() =>
+      repo.suggestReply(conversationId);
 
   @override
   Future<void> close() {

@@ -1,6 +1,7 @@
 import 'package:get_it/get_it.dart';
 import '../network/api_client.dart';
 import '../network/websocket_client.dart';
+import '../services/network_status_service.dart';
 import '../storage/secure_storage_service.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/conversation_repository.dart';
@@ -25,6 +26,9 @@ Future<void> initDI() async {
   sl.registerLazySingleton<SecureStorageService>(() => SecureStorageService());
   sl.registerLazySingleton<ApiClient>(() => ApiClient());
   sl.registerLazySingleton<ActionCableClient>(() => ActionCableClient());
+  sl.registerLazySingleton<NetworkStatusService>(
+    () => NetworkStatusService(ws: sl(), storage: sl()),
+  );
 
   // 2. Repositories
   sl.registerLazySingleton<IAuthRepository>(

@@ -114,12 +114,19 @@ class BubbleAttachmentsView extends StatelessWidget {
         child: CachedNetworkImage(
           imageUrl: att.dataUrl,
           height: 200,
+          memCacheWidth: 800,
+          fadeInDuration: const Duration(milliseconds: 100),
+          fadeOutDuration: const Duration(milliseconds: 60),
           fit: BoxFit.cover,
           placeholder: (ctx, url) => Container(
             height: 200,
             color: Colors.black12,
             child: const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: Icon(
+                Icons.image_outlined,
+                size: 32,
+                color: Colors.white30,
+              ),
             ),
           ),
           errorWidget: (ctx, url, error) => Container(
@@ -138,13 +145,14 @@ class BubbleAttachmentsView extends StatelessWidget {
     final urls = images.map((a) => a.dataUrl).toList();
     final count = images.length;
 
-    Widget buildTile(int idx, {required double height}) {
+    Widget buildTile(int idx, {required double height, int extraCount = 0}) {
       return _buildGridImageTile(
         context,
         images[idx],
         urls,
         idx,
         height: height,
+        extraCount: extraCount,
       );
     }
 
@@ -173,7 +181,8 @@ class BubbleAttachmentsView extends StatelessWidget {
           ),
         ],
       );
-    } else if (count == 4) {
+    } else {
+      // 4 images (or more: 2x2 grid with +N overlay on the 4th tile)
       grid = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -189,31 +198,13 @@ class BubbleAttachmentsView extends StatelessWidget {
             children: [
               Expanded(child: buildTile(2, height: 105)),
               const SizedBox(width: 2),
-              Expanded(child: buildTile(3, height: 105)),
-            ],
-          ),
-        ],
-      );
-    } else {
-      // 5 images (or more)
-      grid = Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(child: buildTile(0, height: 110)),
-              const SizedBox(width: 2),
-              Expanded(child: buildTile(1, height: 110)),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Row(
-            children: [
-              Expanded(child: buildTile(2, height: 85)),
-              const SizedBox(width: 2),
-              Expanded(child: buildTile(3, height: 85)),
-              const SizedBox(width: 2),
-              Expanded(child: buildTile(4, height: 85)),
+              Expanded(
+                child: buildTile(
+                  3,
+                  height: 105,
+                  extraCount: count > 4 ? count - 4 : 0,
+                ),
+              ),
             ],
           ),
         ],
@@ -229,6 +220,7 @@ class BubbleAttachmentsView extends StatelessWidget {
     List<String> allUrls,
     int index, {
     required double height,
+    int extraCount = 0,
   }) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -240,19 +232,44 @@ class BubbleAttachmentsView extends StatelessWidget {
       ),
       child: SizedBox(
         height: height,
-        child: CachedNetworkImage(
-          imageUrl: att.dataUrl,
-          fit: BoxFit.cover,
-          placeholder: (ctx, url) => Container(
-            color: Colors.black12,
-            child: const Center(
-              child: CircularProgressIndicator(strokeWidth: 1.5),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CachedNetworkImage(
+              imageUrl: att.dataUrl,
+              memCacheWidth: 500,
+              fadeInDuration: const Duration(milliseconds: 100),
+              fadeOutDuration: const Duration(milliseconds: 60),
+              fit: BoxFit.cover,
+              placeholder: (ctx, url) => Container(
+                color: Colors.black12,
+                child: const Center(
+                  child: Icon(
+                    Icons.image_outlined,
+                    size: 24,
+                    color: Colors.white30,
+                  ),
+                ),
+              ),
+              errorWidget: (ctx, url, error) => Container(
+                color: Colors.black12,
+                child: const Icon(Icons.broken_image_rounded, size: 24),
+              ),
             ),
-          ),
-          errorWidget: (ctx, url, error) => Container(
-            color: Colors.black12,
-            child: const Icon(Icons.broken_image_rounded, size: 24),
-          ),
+            if (extraCount > 0)
+              Container(
+                color: Colors.black54,
+                alignment: Alignment.center,
+                child: Text(
+                  '+$extraCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

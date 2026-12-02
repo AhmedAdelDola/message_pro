@@ -291,7 +291,7 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> logout() async {
-    ws.disconnect();
+    ws.disconnect(clearSession: true);
     await PushNotificationService.unregisterDeviceToken();
     await authRepo.signOut();
     if (sl.isRegistered<IConversationRepository>()) {

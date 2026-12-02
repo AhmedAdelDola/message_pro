@@ -121,7 +121,7 @@ class MessageOperationsService implements IMessageOperations {
         if (inReplyToId != null) {
           formData.fields.add(MapEntry('content_attributes[in_reply_to]', inReplyToId.toString()));
         }
-        final pathsToSend = attachmentPaths.take(5);
+        final pathsToSend = attachmentPaths.take(10);
         for (final path in pathsToSend) {
           final fileName = path.split(RegExp(r'[\\/]')).last;
           formData.files.add(MapEntry(
@@ -155,7 +155,17 @@ class MessageOperationsService implements IMessageOperations {
       final message = Message.fromJson(Map<String, dynamic>.from(msgMap));
       return Right(message);
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'فشل في إرسال الرسالة'));
+      final res = e.response?.data;
+      final serverMsg = res is Map
+          ? (res['error'] ?? res['message'])?.toString().trim()
+          : null;
+      return Left(
+        ServerFailure(
+          (serverMsg != null && serverMsg.isNotEmpty)
+              ? serverMsg
+              : (e.message ?? 'فشل في إرسال الرسالة'),
+        ),
+      );
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }

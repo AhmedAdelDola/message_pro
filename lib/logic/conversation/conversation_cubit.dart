@@ -25,6 +25,12 @@ class ConversationCubit extends Cubit<ConversationState> {
   final Stopwatch renderStopwatch = Stopwatch();
   late final ConversationRealtimeHandler _realtimeHandler;
 
+  static const Duration _realtimeBatchWindow = Duration(milliseconds: 80);
+  final Map<int, Conversation> _pendingConvUpdates = {};
+  final Set<int> _fetchingMissingConvIds = {};
+  Timer? _batchFlushTimer;
+  DateTime? _lastImmediateEmitAt;
+
   ConversationCubit({
     required this.repo,
     required this.ws,
@@ -69,23 +75,87 @@ class ConversationCubit extends Cubit<ConversationState> {
     );
   }
 
+  void _enqueueRealtimeConversation(
+    Conversation conv, {
+    bool moveToTop = false,
+  }) {
+    final now = DateTime.now();
+    final canEmitImmediately = (_batchFlushTimer == null || !_batchFlushTimer!.isActive) &&
+        (_lastImmediateEmitAt == null ||
+            now.difference(_lastImmediateEmitAt!) >= _realtimeBatchWindow);
+
+    if (canEmitImmediately) {
+      _lastImmediateEmitAt = now;
+      _applyConversationBatch({conv.id: conv}, moveToTop: moveToTop);
+      // Open a trailing batch window so rapid bursts coalesce into one emit
+      _batchFlushTimer = Timer(_realtimeBatchWindow, _flushPendingUpdates);
+      return;
+    }
+
+    _pendingConvUpdates[conv.id] = conv;
+    _batchFlushTimer ??= Timer(_realtimeBatchWindow, _flushPendingUpdates);
+    if (!_batchFlushTimer!.isActive) {
+      _batchFlushTimer = Timer(_realtimeBatchWindow, _flushPendingUpdates);
+    }
+  }
+
+  void _flushPendingUpdates() {
+    _batchFlushTimer = null;
+    if (isClosed || _pendingConvUpdates.isEmpty) return;
+    final batch = Map<int, Conversation>.from(_pendingConvUpdates);
+    _pendingConvUpdates.clear();
+    _lastImmediateEmitAt = DateTime.now();
+    _applyConversationBatch(batch, moveToTop: true);
+  }
+
+  void _applyConversationBatch(
+    Map<int, Conversation> batch, {
+    bool moveToTop = true,
+  }) {
+    if (batch.isEmpty || isClosed) return;
+    final existingMap = <int, Conversation>{
+      for (final c in state.conversations) c.id: c,
+    };
+
+    final updatedTop = <Conversation>[];
+    for (final entry in batch.entries) {
+      existingMap.remove(entry.key);
+      updatedTop.add(entry.value);
+    }
+    updatedTop.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+    final merged = moveToTop
+        ? [...updatedTop, ...existingMap.values]
+        : [
+            for (final c in state.conversations) batch[c.id] ?? c,
+            for (final entry in batch.entries)
+              if (!state.conversations.any((c) => c.id == entry.key)) entry.value,
+          ];
+
+    emit(state.copyWith(conversations: merged));
+  }
+
+  Conversation? _findConversationById(int convId) {
+    final pending = _pendingConvUpdates[convId];
+    if (pending != null) return pending;
+    for (final c in state.conversations) {
+      if (c.id == convId) return c;
+    }
+    return null;
+  }
+
   void _handleConversationCreated(Conversation conv) {
     if (!ConversationFilterHelper.matchesStatusFilter(conv, state.status)) return;
-    if (!state.conversations.any((c) => c.id == conv.id)) {
-      emit(state.copyWith(
-        conversations: [conv, ...state.conversations],
-      ));
+    if (_findConversationById(conv.id) == null) {
+      _enqueueRealtimeConversation(conv, moveToTop: true);
     }
   }
 
   void _handleConversationUpdated(Conversation conv, bool hasExplicitPin) {
-    final updated = state.conversations.map((c) {
-      if (c.id == conv.id) {
-        return hasExplicitPin ? conv : conv.copyWith(isPinned: c.isPinned);
-      }
-      return c;
-    }).toList();
-    emit(state.copyWith(conversations: updated));
+    final existing = _findConversationById(conv.id);
+    if (existing == null) return;
+    final merged = hasExplicitPin ? conv : conv.copyWith(isPinned: existing.isPinned);
+    _enqueueRealtimeConversation(merged, moveToTop: false);
   }
 
   void markConversationAsRead(int convId) {
@@ -101,33 +171,65 @@ class ConversationCubit extends Cubit<ConversationState> {
       }
       return c;
     }).toList();
+    if (_pendingConvUpdates.containsKey(convId)) {
+      _pendingConvUpdates[convId] = _pendingConvUpdates[convId]!.copyWith(unreadCount: 0);
+    }
     emit(state.copyWith(conversations: updated));
   }
 
   void _handleMessageCreated(int convId, Message? message, Map<String, dynamic> rawPayload) {
-    final existingIndex = state.conversations.indexWhere((c) => c.id == convId);
-    if (existingIndex >= 0) {
-      final existing = state.conversations[existingIndex];
-      final isIncoming = rawPayload['message_type'] == 0;
+    final existing = _findConversationById(convId);
+    if (existing != null) {
+      final isIncoming = rawPayload['message_type'] == 0 ||
+          rawPayload['message_type']?.toString().toLowerCase() == 'incoming';
       final updated = existing.copyWith(
         lastMessage: message ?? existing.lastMessage,
         unreadCount: existing.unreadCount + (isIncoming ? 1 : 0),
-        updatedAt: DateTime.now(),
+        updatedAt: message?.createdAt ?? DateTime.now(),
       );
-      final list = List<Conversation>.from(state.conversations);
-      list.removeAt(existingIndex);
-      list.insert(0, updated);
-      emit(state.copyWith(conversations: list));
+      _enqueueRealtimeConversation(updated, moveToTop: true);
     } else if (rawPayload['conversation'] is Map) {
       try {
         final newConv = Conversation.fromJson(Map<String, dynamic>.from(rawPayload['conversation']));
         if (!_realtimeHandler.isEventForCurrentAccount(rawPayload, newConv.accountId)) return;
         if (newConv.id > 0 && ConversationFilterHelper.matchesStatusFilter(newConv, state.status)) {
-          if (!state.conversations.any((c) => c.id == newConv.id)) {
-            emit(state.copyWith(conversations: [newConv, ...state.conversations]));
+          if (_findConversationById(newConv.id) == null) {
+            _enqueueRealtimeConversation(
+              message != null ? newConv.copyWith(lastMessage: message) : newConv,
+              moveToTop: true,
+            );
           }
         }
       } catch (_) {}
+    } else {
+      // Conversation is not loaded in the current page yet; fetch it so the UI updates without manual refresh.
+      _fetchAndInsertMissingConversation(convId, message);
+    }
+  }
+
+  Future<void> _fetchAndInsertMissingConversation(
+    int convId,
+    Message? message,
+  ) async {
+    if (convId <= 0 || _fetchingMissingConvIds.contains(convId) || isClosed) {
+      return;
+    }
+    _fetchingMissingConvIds.add(convId);
+    try {
+      final res = await repo.getConversation(convId);
+      if (isClosed) return;
+      res.fold((_) {}, (conv) {
+        if (conv.id > 0 &&
+            ConversationFilterHelper.matchesStatusFilter(conv, state.status) &&
+            _findConversationById(conv.id) == null) {
+          _enqueueRealtimeConversation(
+            message != null ? conv.copyWith(lastMessage: message) : conv,
+            moveToTop: true,
+          );
+        }
+      });
+    } finally {
+      _fetchingMissingConvIds.remove(convId);
     }
   }
 
@@ -693,6 +795,8 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   @override
   Future<void> close() {
+    _batchFlushTimer?.cancel();
+    _pendingConvUpdates.clear();
     _realtimeHandler.dispose();
     return super.close();
   }

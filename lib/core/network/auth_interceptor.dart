@@ -4,9 +4,14 @@ import '../storage/secure_storage_service.dart';
 
 class AuthInterceptor extends Interceptor {
   final SecureStorageService _storage = SecureStorageService();
+  static const _authSeqKey = '_auth_seq';
+  int _requestSequence = 0;
+  int _latestAppliedSequence = 0;
+  Future<void> _writeChain = Future<void>.value();
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
+    options.extra[_authSeqKey] = ++_requestSequence;
     // 1. Add device headers
     options.headers['X-Chatwoot-Client-Name'] = AppConfig.clientName;
     options.headers['X-Chatwoot-Client-Version'] = AppConfig.appVersion;
@@ -53,17 +58,26 @@ class AuthInterceptor extends Interceptor {
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) async {
-    // Rotate tokens from Devise Token Auth response headers
+    // Rotate tokens from Devise Token Auth response headers safely under concurrent requests
     final newAccessToken = response.headers.value('access-token');
     final newClient = response.headers.value('client');
     final newUid = response.headers.value('uid');
+    final seq = response.requestOptions.extra[_authSeqKey] as int? ?? 0;
 
-    if (newAccessToken != null && newClient != null && newUid != null && newAccessToken.isNotEmpty) {
-      await _storage.saveAuthCredentials(
-        accessToken: newAccessToken,
-        client: newClient,
-        uid: newUid,
-      );
+    if (newAccessToken != null &&
+        newClient != null &&
+        newUid != null &&
+        newAccessToken.isNotEmpty &&
+        seq >= _latestAppliedSequence) {
+      _latestAppliedSequence = seq;
+      _writeChain = _writeChain.then((_) async {
+        await _storage.saveAuthCredentials(
+          accessToken: newAccessToken,
+          client: newClient,
+          uid: newUid,
+        );
+      });
+      await _writeChain;
     }
 
     handler.next(response);

@@ -25,6 +25,9 @@ class SoundService {
 
   bool _soundEnabled = true;
   String _selectedSound = 'whatsapp';
+  AudioPlayer? _incomingPlayer;
+  DateTime? _lastIncomingSoundAt;
+  static const Duration _incomingSoundCooldown = Duration(milliseconds: 1500);
 
   bool get isSoundEnabled => _soundEnabled;
   String get selectedSound => _selectedSound;
@@ -132,16 +135,24 @@ class SoundService {
     }
   }
 
-  /// Play incoming message sound using user's chosen sound
+  /// Play incoming message sound using a single reused player and cooldown
+  /// so bursts of incoming messages never exhaust native AudioTrack instances.
   Future<void> playIncomingSound() async {
     if (!_soundEnabled) return;
+    final now = DateTime.now();
+    if (_lastIncomingSoundAt != null &&
+        now.difference(_lastIncomingSoundAt!) < _incomingSoundCooldown) {
+      return;
+    }
+    _lastIncomingSoundAt = now;
     try {
       final sound = currentSoundOption;
-      final player = AudioPlayer();
-      await player.play(AssetSource(sound.assetPath), mode: PlayerMode.lowLatency);
-      player.onPlayerComplete.listen((_) {
-        player.dispose();
-      });
+      _incomingPlayer ??= AudioPlayer();
+      await _incomingPlayer!.stop();
+      await _incomingPlayer!.play(
+        AssetSource(sound.assetPath),
+        mode: PlayerMode.lowLatency,
+      );
     } catch (e) {
       debugPrint('Error playing incoming message sound: $e');
     }

@@ -143,7 +143,10 @@ class ConversationRealtimeHandler {
     void Function(int conversationId, Message? message, Map<String, dynamic> rawPayload) onMessageCreated,
   ) {
     // Play sound notification for incoming messages from customer
-    if (payload['message_type'] == 0) {
+    final msgType = payload['message_type'];
+    final isPrivate = payload['private'] == true;
+    final isIncoming = msgType == 0 || msgType?.toString().toLowerCase() == 'incoming';
+    if (isIncoming && !isPrivate) {
       SoundService().playIncomingSound();
     }
 

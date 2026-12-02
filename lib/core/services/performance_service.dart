@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -223,15 +222,9 @@ class _DioFirebasePerformanceInterceptor extends Interceptor {
       final url = options.uri.toString();
       final metric = perf.newHttpMetric(url, _mapHttpMethod(options.method));
 
-      // Calculate approximate request payload size
-      if (options.data != null) {
-        try {
-          if (options.data is String) {
-            metric.requestPayloadSize = utf8.encode(options.data as String).length;
-          } else if (options.data is Map || options.data is List) {
-            metric.requestPayloadSize = utf8.encode(jsonEncode(options.data)).length;
-          }
-        } catch (_) {}
+      // Calculate approximate request payload size without blocking the main isolate
+      if (options.data is String) {
+        metric.requestPayloadSize = (options.data as String).length;
       }
 
       await metric.start();
@@ -250,14 +243,13 @@ class _DioFirebasePerformanceInterceptor extends Interceptor {
         metric.httpResponseCode = response.statusCode;
         metric.responseContentType = response.headers.value('content-type');
 
-        if (response.data != null) {
-          try {
-            if (response.data is String) {
-              metric.responsePayloadSize = utf8.encode(response.data as String).length;
-            } else if (response.data is Map || response.data is List) {
-              metric.responsePayloadSize = utf8.encode(jsonEncode(response.data)).length;
-            }
-          } catch (_) {}
+        final contentLen = int.tryParse(
+          response.headers.value('content-length') ?? '',
+        );
+        if (contentLen != null && contentLen > 0) {
+          metric.responsePayloadSize = contentLen;
+        } else if (response.data is String) {
+          metric.responsePayloadSize = (response.data as String).length;
         }
 
         try {

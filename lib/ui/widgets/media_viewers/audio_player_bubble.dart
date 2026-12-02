@@ -27,7 +27,7 @@ class AudioPlayerBubble extends StatefulWidget {
 }
 
 class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
-  late final AudioPlayer _player;
+  AudioPlayer? _player;
   PlayerState _playerState = PlayerState.stopped;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
@@ -38,6 +38,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
   StreamSubscription<PlayerState>? _stateSub;
   StreamSubscription<Duration>? _durationSub;
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<void>? _completeSub;
 
   String get _cleanAudioUrl {
     var u = widget.audioUrl.trim();
@@ -50,13 +51,25 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
   @override
   void initState() {
     super.initState();
-    _player = AudioPlayer();
-
     if (widget.initialDurationSeconds != null && widget.initialDurationSeconds! > 0) {
       _duration = Duration(milliseconds: (widget.initialDurationSeconds! * 1000).round());
     }
+    _checkCachedDurationOnly();
+  }
 
-    _initAudio();
+  Future<void> _checkCachedDurationOnly() async {
+    final url = _cleanAudioUrl;
+    if (url.isEmpty || _duration > Duration.zero) return;
+    // Only check disk cache path without spawning a native AudioPlayer instance
+    await AudioCacheService().getCachedFilePath(url);
+  }
+
+  AudioPlayer _ensurePlayer() {
+    if (_player != null) return _player!;
+    final player = AudioPlayer();
+    _player = player;
+    _initAudioListeners(player);
+    return player;
   }
 
   Future<Source> _resolveSource() async {
@@ -76,40 +89,8 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
     return UrlSource(url);
   }
 
-  void _initAudio() async {
-    _initAudioListeners();
-
-    final url = _cleanAudioUrl;
-    if (url.isEmpty) return;
-
-    // Check disk cache first to get duration immediately if already cached
-    final cachedPath = await AudioCacheService().getCachedFilePath(url);
-    if (cachedPath != null && mounted) {
-      try {
-        await _player.setSource(DeviceFileSource(cachedPath));
-        final dur = await _player.getDuration();
-        if (dur != null && dur > Duration.zero && mounted) {
-          setState(() => _duration = dur);
-        }
-      } catch (_) {}
-    } else {
-      // Background preload for instantaneous play & duration resolution
-      AudioCacheService().cacheAudioFile(url).then((path) async {
-        if (path != null && mounted && _playerState == PlayerState.stopped) {
-          try {
-            await _player.setSource(DeviceFileSource(path));
-            final dur = await _player.getDuration();
-            if (dur != null && dur > Duration.zero && mounted) {
-              setState(() => _duration = dur);
-            }
-          } catch (_) {}
-        }
-      });
-    }
-  }
-
-  void _initAudioListeners() {
-    _stateSub = _player.onPlayerStateChanged.listen((state) {
+  void _initAudioListeners(AudioPlayer player) {
+    _stateSub = player.onPlayerStateChanged.listen((state) {
       if (mounted) {
         setState(() {
           _playerState = state;
@@ -120,7 +101,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
       }
     });
 
-    _durationSub = _player.onDurationChanged.listen((dur) {
+    _durationSub = player.onDurationChanged.listen((dur) {
       if (mounted && dur > Duration.zero) {
         setState(() {
           _duration = dur;
@@ -129,7 +110,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
       }
     });
 
-    _positionSub = _player.onPositionChanged.listen((pos) {
+    _positionSub = player.onPositionChanged.listen((pos) {
       if (mounted && !_isSeeking) {
         setState(() {
           _position = pos;
@@ -141,32 +122,37 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
       }
     });
 
-    _player.onPlayerComplete.listen((_) {
+    _completeSub = player.onPlayerComplete.listen((_) {
       if (mounted) {
         setState(() {
           _position = Duration.zero;
           _playerState = PlayerState.completed;
           _isLoading = false;
         });
-        AudioCacheService().clearActivePlayer(_player);
+        AudioCacheService().clearActivePlayer(player);
       }
     });
   }
 
   @override
   void dispose() {
-    AudioCacheService().clearActivePlayer(_player);
+    final player = _player;
+    if (player != null) {
+      AudioCacheService().clearActivePlayer(player);
+    }
     _stateSub?.cancel();
     _durationSub?.cancel();
     _positionSub?.cancel();
-    _player.dispose();
+    _completeSub?.cancel();
+    player?.dispose();
     super.dispose();
   }
 
   Future<void> _togglePlayPause() async {
+    final player = _ensurePlayer();
     if (_playerState == PlayerState.playing) {
-      await _player.pause();
-      AudioCacheService().clearActivePlayer(_player);
+      await player.pause();
+      AudioCacheService().clearActivePlayer(player);
       if (mounted) {
         setState(() {
           _playerState = PlayerState.paused;
@@ -174,31 +160,31 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
         });
       }
     } else {
-      AudioCacheService().setActivePlayer(_player);
+      AudioCacheService().setActivePlayer(player);
       if (mounted) setState(() => _isLoading = true);
       try {
         if (_playerState == PlayerState.completed || (_duration > Duration.zero && _position >= _duration)) {
-          await _player.seek(Duration.zero);
+          await player.seek(Duration.zero);
           _position = Duration.zero;
-          await _player.resume();
+          await player.resume();
         } else if (_playerState == PlayerState.paused) {
-          await _player.resume();
+          await player.resume();
         } else {
           final source = await _resolveSource();
-          await _player.play(source);
+          await player.play(source);
         }
-        await _player.setPlaybackRate(_playbackSpeed);
+        await player.setPlaybackRate(_playbackSpeed);
 
         // Probe duration after starting
-        final dur = await _player.getDuration();
+        final dur = await player.getDuration();
         if (dur != null && dur > Duration.zero && mounted) {
           setState(() => _duration = dur);
         }
       } catch (e) {
         try {
-          await _player.stop();
+          await player.stop();
           final source = await _resolveSource();
-          await _player.play(source);
+          await player.play(source);
         } catch (_) {}
       } finally {
         if (mounted) {
@@ -220,7 +206,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
 
     setState(() => _playbackSpeed = nextSpeed);
     try {
-      await _player.setPlaybackRate(nextSpeed);
+      await _player?.setPlaybackRate(nextSpeed);
     } catch (_) {}
   }
 
@@ -313,7 +299,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
                           _position = Duration(milliseconds: targetMs);
                         });
                         try {
-                          await _player.seek(Duration(milliseconds: targetMs));
+                          await _player?.seek(Duration(milliseconds: targetMs));
                         } catch (_) {}
                         _isSeeking = false;
                       },

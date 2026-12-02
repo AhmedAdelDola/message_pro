@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../config/app_config.dart';
+import '../di/injection_container.dart';
+import '../services/network_status_service.dart';
 import '../services/performance_service.dart';
 import '../storage/secure_storage_service.dart';
 import 'auth_interceptor.dart';
@@ -44,6 +46,12 @@ class ApiClient {
           if (start != null) {
             final duration = DateTime.now().millisecondsSinceEpoch - start;
             debugPrint('⏱️ [PERF-ERROR] ${error.requestOptions.method} ${error.requestOptions.path} | Status: ${error.response?.statusCode} | Time: ${duration}ms');
+          }
+          if (error.type == DioExceptionType.connectionError ||
+              error.type == DioExceptionType.connectionTimeout) {
+            if (sl.isRegistered<NetworkStatusService>()) {
+              sl<NetworkStatusService>().reportConnectionError();
+            }
           }
           handler.next(error);
         },

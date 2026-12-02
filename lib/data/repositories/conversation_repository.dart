@@ -365,4 +365,8 @@ class ConversationRepository implements IConversationRepository {
   @override
   Future<Either<Failure, Contact>> removeCollaborator(int conversationId, int userId) =>
       _collaboratorOps.removeCollaborator(conversationId, userId);
+
+  @override
+  Future<Either<Failure, String?>> suggestReply(int conversationId) =>
+      _conversationOps.suggestReply(conversationId);
 }

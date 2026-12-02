@@ -10,10 +10,13 @@ import 'package:message_pro/firebase_options.dart';
 import 'core/config/app_config.dart';
 import 'core/constants/app_theme.dart';
 import 'core/di/injection_container.dart';
+import 'core/network/websocket_client.dart';
+import 'core/services/network_status_service.dart';
 import 'core/services/push_notification_service.dart';
 import 'core/services/sound_service.dart';
 import 'core/services/performance_service.dart';
 import 'core/storage/local_cache_service.dart';
+import 'ui/widgets/connectivity_banner.dart';
 import 'logic/auth/auth_cubit.dart';
 import 'logic/conversation/conversation_cubit.dart';
 import 'logic/notification/notification_cubit.dart';
@@ -39,6 +42,7 @@ void main() async {
   Bloc.observer = AppBlocObserver();
   await LocalCacheService.init();
   await initDI();
+  sl<NetworkStatusService>().start();
   await SoundService().init();
 
   try {
@@ -57,8 +61,33 @@ void main() async {
   runApp(const MessageProApp());
 }
 
-class MessageProApp extends StatelessWidget {
+class MessageProApp extends StatefulWidget {
   const MessageProApp({super.key});
+
+  @override
+  State<MessageProApp> createState() => _MessageProAppState();
+}
+
+class _MessageProAppState extends State<MessageProApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && sl.isRegistered<ActionCableClient>()) {
+      sl<ActionCableClient>().ensureConnected();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -100,6 +129,14 @@ class MessageProApp extends StatelessWidget {
                   GlobalWidgetsLocalizations.delegate,
                   GlobalCupertinoLocalizations.delegate,
                 ],
+                builder: (context, navChild) {
+                  return Column(
+                    children: [
+                      ConnectivityBanner(service: sl<NetworkStatusService>()),
+                      Expanded(child: navChild ?? const SizedBox.shrink()),
+                    ],
+                  );
+                },
                 home: child,
               );
             },

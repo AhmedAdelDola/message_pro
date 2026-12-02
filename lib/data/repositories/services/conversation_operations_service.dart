@@ -662,6 +662,29 @@ class ConversationOperationsService implements IConversationOperations {
     }
   }
 
+  @override
+  Future<Either<Failure, String?>> suggestReply(int conversationId) async {
+    try {
+      final response = await _api.post(
+        'ai_assist/tasks/reply_suggestion',
+        data: {'conversation_display_id': conversationId},
+      );
+      final data = response.data;
+      String? suggested;
+      if (data is Map) {
+        final payload = data['payload'];
+        suggested =
+            data['message']?.toString() ??
+            (payload is Map ? payload['message']?.toString() : null) ??
+            data['reply']?.toString();
+      }
+      final trimmed = suggested?.trim();
+      return Right((trimmed != null && trimmed.isNotEmpty) ? trimmed : null);
+    } catch (e) {
+      return Left(ServerFailure(_extractErrorMessage(e)));
+    }
+  }
+
   String _extractErrorMessage(Object e) {
     if (e is DioException) {
       final data = e.response?.data;

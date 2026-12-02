@@ -18,13 +18,22 @@ class ActionCableClient {
   factory ActionCableClient() => _instance;
   ActionCableClient._internal();
 
+  static const Duration _pingTimeout = Duration(seconds: 25);
+  static const Duration _watchdogInterval = Duration(seconds: 10);
+
   WebSocketChannel? _channel;
+  StreamSubscription<dynamic>? _channelSubscription;
   Timer? _presenceTimer;
   Timer? _reconnectTimer;
+  Timer? _watchdogTimer;
+
   bool _isConnected = false;
   bool _isConnecting = false;
   bool _wasConnectedBefore = false;
+  bool _manualDisconnect = false;
   int _reconnectAttempts = 0;
+  int _connectionEpoch = 0;
+  DateTime? _lastServerActivityAt;
 
   String? _lastPubSubToken;
   int? _lastAccountId;
@@ -35,8 +44,8 @@ class ActionCableClient {
   Stream<RealtimeEvent> get events => _eventController.stream;
 
   final _reconnectedController = StreamController<void>.broadcast();
-  /// Fires whenever the WebSocket successfully reconnects after a disconnect.
-  /// Listeners should use this to refresh/reload conversations and messages.
+  /// Fires whenever the WebSocket successfully reconnects and confirms
+  /// RoomChannel subscription after a previous connection.
   Stream<void> get onReconnected => _reconnectedController.stream;
 
   final _connectionStateController = StreamController<bool>.broadcast();
@@ -53,57 +62,100 @@ class ActionCableClient {
     required int userId,
     String? customWsUrl,
   }) async {
+    final credentialsChanged = _lastPubSubToken != pubSubToken ||
+        _lastAccountId != accountId ||
+        _lastUserId != userId ||
+        _lastCustomWsUrl != customWsUrl;
+
+    if ((_isConnecting || _isConnected) && !credentialsChanged) {
+      return;
+    }
+
+    if (credentialsChanged) {
+      final identityChanged =
+          _lastAccountId != accountId || _lastUserId != userId;
+      _cleanupChannel();
+      _isConnected = false;
+      _isConnecting = false;
+      _reconnectTimer?.cancel();
+      _reconnectAttempts = 0;
+      if (identityChanged) {
+        _wasConnectedBefore = false;
+      }
+    }
+
     _lastPubSubToken = pubSubToken;
     _lastAccountId = accountId;
     _lastUserId = userId;
     _lastCustomWsUrl = customWsUrl;
-
-    if (_isConnecting || _isConnected) return;
+    _manualDisconnect = false;
     _isConnecting = true;
+
+    final epoch = ++_connectionEpoch;
 
     try {
       String wsUrl = customWsUrl ?? AppConfig.defaultWebSocketUrl;
       final savedBase = await _storage.getBaseUrl();
       if (customWsUrl == null && savedBase.isNotEmpty) {
-        final host = savedBase.replaceFirst(RegExp(r'^https?:\/\/'), '').replaceAll(RegExp(r'\/+$'), '');
+        final host = savedBase
+            .replaceFirst(RegExp(r'^https?:\/\/'), '')
+            .replaceAll(RegExp(r'\/+$'), '');
         final scheme = savedBase.startsWith('http://') ? 'ws://' : 'wss://';
         wsUrl = '$scheme$host/cable';
       }
 
-      debugPrint('Connecting to WebSocket: $wsUrl (attempt: $_reconnectAttempts)');
-      _channel = WebSocketChannel.connect(Uri.parse(wsUrl));
+      if (_manualDisconnect || epoch != _connectionEpoch) {
+        _isConnecting = false;
+        return;
+      }
 
-      _channel!.stream.listen(
+      debugPrint(
+        'Connecting to WebSocket: $wsUrl (attempt: $_reconnectAttempts)',
+      );
+      final channel = WebSocketChannel.connect(Uri.parse(wsUrl));
+      _channel = channel;
+
+      // Wait for the TCP/WebSocket handshake to actually complete before
+      // marking connected or subscribing.
+      await channel.ready;
+
+      if (_manualDisconnect || epoch != _connectionEpoch || _channel != channel) {
+        try {
+          channel.sink.close();
+        } catch (_) {}
+        return;
+      }
+
+      _lastServerActivityAt = DateTime.now();
+      _isConnected = true;
+      _isConnecting = false;
+      _reconnectAttempts = 0;
+      _connectionStateController.add(true);
+
+      _channelSubscription = channel.stream.listen(
         (dynamic rawMessage) {
-          _handleMessage(rawMessage, pubSubToken, accountId, userId);
+          if (epoch != _connectionEpoch) return;
+          _lastServerActivityAt = DateTime.now();
+          _handleMessage(rawMessage);
         },
         onDone: () {
+          if (epoch != _connectionEpoch || _manualDisconnect) return;
           debugPrint('WebSocket stream closed (onDone)');
           _handleDisconnect();
         },
         onError: (error) {
+          if (epoch != _connectionEpoch || _manualDisconnect) return;
           debugPrint('WebSocket error: $error');
           _handleDisconnect();
         },
+        cancelOnError: true,
       );
 
-      _isConnected = true;
-      _isConnecting = false;
-      _connectionStateController.add(true);
-
-      // Subscribe to RoomChannel
       _subscribe(pubSubToken, accountId, userId);
-
-      // Start presence timer
-      _startPresenceTimer(pubSubToken, accountId, userId);
-
-      if (_wasConnectedBefore) {
-        debugPrint('WebSocket reconnected successfully! Emitting onReconnected');
-        _reconnectedController.add(null);
-      }
-      _wasConnectedBefore = true;
-      _reconnectAttempts = 0;
+      _startPresenceTimer(pubSubToken, accountId, userId, epoch);
+      _startWatchdogTimer(epoch);
     } catch (e) {
+      if (epoch != _connectionEpoch || _manualDisconnect) return;
       debugPrint('WebSocket connection failed: $e');
       _handleDisconnect();
     }
@@ -131,38 +183,75 @@ class ActionCableClient {
     }
   }
 
-  void _startPresenceTimer(String token, int accountId, int userId) {
+  void _startPresenceTimer(
+    String token,
+    int accountId,
+    int userId,
+    int epoch,
+  ) {
     _presenceTimer?.cancel();
-    _presenceTimer = Timer.periodic(const Duration(seconds: 25), (timer) {
-      if (_isConnected && _channel != null) {
-        final identifier = jsonEncode({
-          'channel': 'RoomChannel',
-          'pubsub_token': token,
-          'account_id': accountId,
-          'user_id': userId,
-        });
+    _presenceTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (epoch != _connectionEpoch || !_isConnected || _channel == null) {
+        return;
+      }
+      final identifier = jsonEncode({
+        'channel': 'RoomChannel',
+        'pubsub_token': token,
+        'account_id': accountId,
+        'user_id': userId,
+      });
 
-        final payload = jsonEncode({
-          'command': 'message',
-          'identifier': identifier,
-          'data': jsonEncode({'action': 'update_presence'}),
-        });
+      final payload = jsonEncode({
+        'command': 'message',
+        'identifier': identifier,
+        'data': jsonEncode({'action': 'update_presence'}),
+      });
 
-        try {
-          _channel!.sink.add(payload);
-        } catch (_) {}
+      try {
+        _channel!.sink.add(payload);
+      } catch (_) {
+        _handleDisconnect();
       }
     });
   }
 
-  void _handleMessage(dynamic raw, String token, int accountId, int userId) {
+  void _startWatchdogTimer(int epoch) {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = Timer.periodic(_watchdogInterval, (_) {
+      if (epoch != _connectionEpoch || !_isConnected || _manualDisconnect) {
+        return;
+      }
+      final last = _lastServerActivityAt;
+      if (last != null && DateTime.now().difference(last) > _pingTimeout) {
+        debugPrint(
+          'WebSocket stale (no server ping for >${_pingTimeout.inSeconds}s), reconnecting...',
+        );
+        _handleDisconnect();
+      }
+    });
+  }
+
+  void _handleMessage(dynamic raw) {
     try {
-      final decoded = jsonDecode(raw.toString()) as Map<String, dynamic>;
-      // ActionCable ping
-      if (decoded['type'] == 'ping') return;
-      if (decoded['type'] == 'welcome') return;
-      if (decoded['type'] == 'confirm_subscription') {
+      final decoded = jsonDecode(raw.toString());
+      if (decoded is! Map<String, dynamic>) return;
+
+      final type = decoded['type'];
+      if (type == 'ping' || type == 'welcome') return;
+
+      if (type == 'confirm_subscription') {
         debugPrint('ActionCable RoomChannel subscription confirmed!');
+        if (_wasConnectedBefore) {
+          debugPrint('WebSocket reconnected & subscribed! Emitting onReconnected');
+          _reconnectedController.add(null);
+        }
+        _wasConnectedBefore = true;
+        return;
+      }
+
+      if (type == 'disconnect') {
+        debugPrint('ActionCable server requested disconnect: ${decoded['reason']}');
+        _handleDisconnect();
         return;
       }
 
@@ -170,7 +259,7 @@ class ActionCableClient {
       if (message is Map<String, dynamic>) {
         final event = message['event'];
         final data = message['data'];
-        if (event != null && data is Map<String, dynamic>) {
+        if (event is String && data is Map<String, dynamic>) {
           _eventController.add(RealtimeEvent(event: event, data: data));
         }
       }
@@ -179,27 +268,52 @@ class ActionCableClient {
     }
   }
 
+  void _cleanupChannel() {
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
+    final sub = _channelSubscription;
+    _channelSubscription = null;
+    sub?.cancel();
+    final ch = _channel;
+    _channel = null;
+    try {
+      ch?.sink.close();
+    } catch (_) {}
+  }
+
   void _handleDisconnect() {
+    _connectionEpoch++;
+    _cleanupChannel();
+
+    final wasConnectedOrConnecting = _isConnected || _isConnecting;
     _isConnected = false;
     _isConnecting = false;
-    _connectionStateController.add(false);
-    _presenceTimer?.cancel();
-    try {
-      _channel?.sink.close();
-    } catch (_) {}
-    _channel = null;
+    if (wasConnectedOrConnecting) {
+      _connectionStateController.add(false);
+    }
 
-    if (_lastPubSubToken == null || _lastAccountId == null || _lastUserId == null) {
+    if (_manualDisconnect ||
+        _lastPubSubToken == null ||
+        _lastAccountId == null ||
+        _lastUserId == null) {
       return;
     }
 
     _reconnectAttempts++;
-    final delaySeconds = min(20, max(2, pow(2, min(_reconnectAttempts, 4)).toInt()));
-    debugPrint('WebSocket disconnected. Reconnecting in $delaySeconds seconds (attempt $_reconnectAttempts)...');
+    final delaySeconds =
+        min(20, max(2, pow(2, min(_reconnectAttempts, 4)).toInt()));
+    debugPrint(
+      'WebSocket disconnected. Reconnecting in $delaySeconds seconds (attempt $_reconnectAttempts)...',
+    );
 
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(Duration(seconds: delaySeconds), () {
-      if (!_isConnected && !_isConnecting && _lastPubSubToken != null) {
+      if (!_manualDisconnect &&
+          !_isConnected &&
+          !_isConnecting &&
+          _lastPubSubToken != null) {
         connect(
           pubSubToken: _lastPubSubToken!,
           accountId: _lastAccountId!,
@@ -210,10 +324,28 @@ class ActionCableClient {
     });
   }
 
-  /// Manually force a reconnect and refresh
-  Future<void> refreshConnection() async {
-    disconnect();
-    if (_lastPubSubToken != null && _lastAccountId != null && _lastUserId != null) {
+  /// Ensures the socket is alive after app resume or network switch.
+  Future<void> ensureConnected() async {
+    if (_manualDisconnect ||
+        _lastPubSubToken == null ||
+        _lastAccountId == null ||
+        _lastUserId == null) {
+      return;
+    }
+    if (_isConnecting) return;
+
+    final last = _lastServerActivityAt;
+    final isStale = !_isConnected ||
+        last == null ||
+        DateTime.now().difference(last) > const Duration(seconds: 15);
+
+    if (isStale) {
+      _reconnectTimer?.cancel();
+      _reconnectAttempts = 0;
+      _connectionEpoch++;
+      _cleanupChannel();
+      _isConnected = false;
+      _isConnecting = false;
       await connect(
         pubSubToken: _lastPubSubToken!,
         accountId: _lastAccountId!,
@@ -223,15 +355,41 @@ class ActionCableClient {
     }
   }
 
-  void disconnect() {
-    _presenceTimer?.cancel();
+  /// Manually force a reconnect and refresh.
+  Future<void> refreshConnection() async {
+    final token = _lastPubSubToken;
+    final accId = _lastAccountId;
+    final uId = _lastUserId;
+    final customUrl = _lastCustomWsUrl;
+    disconnect();
+    if (token != null && accId != null && uId != null) {
+      await connect(
+        pubSubToken: token,
+        accountId: accId,
+        userId: uId,
+        customWsUrl: customUrl,
+      );
+    }
+  }
+
+  void disconnect({bool clearSession = false}) {
+    _manualDisconnect = true;
+    _connectionEpoch++;
     _reconnectTimer?.cancel();
-    try {
-      _channel?.sink.close();
-    } catch (_) {}
-    _channel = null;
+    _reconnectTimer = null;
+    _cleanupChannel();
     _isConnected = false;
     _isConnecting = false;
     _connectionStateController.add(false);
+
+    if (clearSession) {
+      _lastPubSubToken = null;
+      _lastAccountId = null;
+      _lastUserId = null;
+      _lastCustomWsUrl = null;
+      _lastServerActivityAt = null;
+      _wasConnectedBefore = false;
+      _reconnectAttempts = 0;
+    }
   }
 }

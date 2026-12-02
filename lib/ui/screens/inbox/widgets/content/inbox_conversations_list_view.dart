@@ -275,6 +275,7 @@ class InboxConversationsListView extends StatelessWidget {
         color: AppColors.primary,
         onRefresh: onRefresh,
         child: ListView.builder(
+          key: const PageStorageKey<String>('inbox_conversations_list'),
           controller: scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           itemCount: totalItemCount,
@@ -376,6 +377,9 @@ class InboxConversationsListView extends StatelessWidget {
                   key: ValueKey(conv.id),
                   conversation: conv,
                   onTap: () async {
+                    final savedOffset = scrollController.hasClients
+                        ? scrollController.offset
+                        : 0.0;
                     context.read<ConversationCubit>().markConversationAsRead(
                       conv.id,
                     );
@@ -390,6 +394,17 @@ class InboxConversationsListView extends StatelessWidget {
                       context.read<ConversationCubit>().markConversationAsRead(
                         conv.id,
                       );
+                      if (savedOffset > 0) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (scrollController.hasClients) {
+                            final max = scrollController.position.maxScrollExtent;
+                            final target = savedOffset.clamp(0.0, max);
+                            if ((scrollController.offset - target).abs() > 20) {
+                              scrollController.jumpTo(target);
+                            }
+                          }
+                        });
+                      }
                     }
                   },
                   onLongPress: () => onLongPress(conv),
