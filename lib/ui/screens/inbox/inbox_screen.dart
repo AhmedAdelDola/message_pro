@@ -44,6 +44,8 @@ class _InboxScreenState extends State<InboxScreen> {
 
   String _activeKey = 'all';
   int _lastAutoPaginatedTotal = -1;
+  int _autoPaginateAttempts = 0;
+  static const int _maxAutoPaginateAttempts = 4;
 
   @override
   void initState() {
@@ -69,12 +71,8 @@ class _InboxScreenState extends State<InboxScreen> {
     return raw;
   }
 
-  bool _isUnreplied(Conversation c) {
-    final last = c.lastMessage;
-    if (last == null) return c.unreadCount > 0;
-    if (last.isOutgoing && !last.isPrivateNote) return false;
-    if (last.isIncoming) return true;
-    return c.unreadCount > 0;
+  bool _isUnreplied(Conversation c, String activeStatusFilter) {
+    return c.isUnreplied(activeStatusFilter: activeStatusFilter);
   }
 
   void _onScroll() {
@@ -205,11 +203,20 @@ class _InboxScreenState extends State<InboxScreen> {
       onStatusChanged: (val) {
         setState(() {
           _selectedStatus = val;
-          final cubitStatus = val == 'closed' ? 'resolved' : val;
-          context.read<ConversationCubit>().setStatus(cubitStatus);
+          _autoPaginateAttempts = 0;
+          _lastAutoPaginatedTotal = -1;
         });
+        final cubitStatus = val == 'closed' ? 'resolved' : val;
+        context.read<ConversationCubit>().setStatus(cubitStatus);
       },
-      onSortChanged: (val) => setState(() => _sortBy = val),
+      onSortChanged: (val) {
+        setState(() {
+          _sortBy = val;
+          _autoPaginateAttempts = 0;
+          _lastAutoPaginatedTotal = -1;
+        });
+        context.read<ConversationCubit>().setSortBy(val);
+      },
       onAdvancedFiltersTap: () {
         ConversationAdvancedFiltersSheet.show(
           context: context,
@@ -447,8 +454,11 @@ class _InboxScreenState extends State<InboxScreen> {
                           child: Switch(
                             value: _unrepliedOnly,
                             activeThumbColor: AppColors.primary,
-                            onChanged: (val) =>
-                                setState(() => _unrepliedOnly = val),
+                            onChanged: (val) => setState(() {
+                              _unrepliedOnly = val;
+                              _autoPaginateAttempts = 0;
+                              _lastAutoPaginatedTotal = -1;
+                            }),
                           ),
                         ),
                         Text(
@@ -481,14 +491,18 @@ class _InboxScreenState extends State<InboxScreen> {
                   var conversations = cubit.filteredConversations;
 
                   if (_unrepliedOnly) {
-                    conversations = conversations.where(_isUnreplied).toList();
+                    conversations = conversations
+                        .where((c) => _isUnreplied(c, state.status))
+                        .toList();
                     if (conversations.length < 10 &&
                         state.hasMore &&
                         !state.isLoadingMore &&
                         !state.isLoading &&
                         state.errorMessage == null &&
+                        _autoPaginateAttempts < _maxAutoPaginateAttempts &&
                         _lastAutoPaginatedTotal != state.conversations.length) {
                       _lastAutoPaginatedTotal = state.conversations.length;
+                      _autoPaginateAttempts++;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (mounted) {
                           context
@@ -499,6 +513,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     }
                   } else {
                     _lastAutoPaginatedTotal = -1;
+                    _autoPaginateAttempts = 0;
                   }
 
                   final isAllTab =

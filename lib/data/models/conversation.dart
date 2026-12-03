@@ -17,6 +17,8 @@ class Conversation {
   final String channel;
   final Contact contact;
   final Message? lastMessage;
+  final Message? lastPublicMessage;
+  final DateTime? waitingSince;
   final User? assignee;
   final Team? team;
   final List<String> labels;
@@ -79,6 +81,28 @@ class Conversation {
     return inbox?.channelType ?? channel;
   }
 
+  /// Determines whether the customer is still waiting for a reply.
+  bool isUnreplied({String activeStatusFilter = 'all'}) {
+    final st = status.toLowerCase();
+    if (st == 'resolved' && activeStatusFilter.toLowerCase() != 'resolved') {
+      return false;
+    }
+    final effectiveLast = lastPublicMessage ?? lastMessage;
+    if (effectiveLast != null) {
+      if ((effectiveLast.isOutgoing || effectiveLast.isTemplate) &&
+          !effectiveLast.isPrivateNote) {
+        return false;
+      }
+      if (effectiveLast.isIncoming) {
+        return true;
+      }
+    }
+    if (waitingSince != null) {
+      return true;
+    }
+    return unreadCount > 0;
+  }
+
   Conversation({
     required this.id,
     this.recordId,
@@ -92,6 +116,8 @@ class Conversation {
     this.channel = 'web',
     required this.contact,
     this.lastMessage,
+    this.lastPublicMessage,
+    this.waitingSince,
     this.assignee,
     this.team,
     this.labels = const [],
@@ -123,6 +149,9 @@ class Conversation {
     String? channel,
     Contact? contact,
     Message? lastMessage,
+    Message? lastPublicMessage,
+    DateTime? waitingSince,
+    bool clearWaitingSince = false,
     User? assignee,
     Team? team,
     List<String>? labels,
@@ -153,6 +182,8 @@ class Conversation {
       channel: channel ?? this.channel,
       contact: contact ?? this.contact,
       lastMessage: lastMessage ?? this.lastMessage,
+      lastPublicMessage: lastPublicMessage ?? this.lastPublicMessage,
+      waitingSince: clearWaitingSince ? null : (waitingSince ?? this.waitingSince),
       assignee: assignee ?? this.assignee,
       team: team ?? this.team,
       labels: labels ?? this.labels,
@@ -264,6 +295,31 @@ class Conversation {
       try {
         lastMsg = Message.fromJson(Map<String, dynamic>.from(rawLast));
       } catch (_) {}
+    }
+
+    Message? lastPublicMsg;
+    final rawLastPublic = json['last_public_message'];
+    if (rawLastPublic is Map) {
+      try {
+        lastPublicMsg = Message.fromJson(Map<String, dynamic>.from(rawLastPublic));
+      } catch (_) {}
+    }
+
+    DateTime? dtWaitingSince;
+    final rawWaiting = json['waiting_since'];
+    if (rawWaiting != null) {
+      if (rawWaiting is num && rawWaiting > 0) {
+        final val = rawWaiting.toInt();
+        dtWaitingSince = DateTime.fromMillisecondsSinceEpoch(val > 1e11 ? val : val * 1000);
+      } else if (rawWaiting is String && rawWaiting.trim().isNotEmpty && rawWaiting.trim() != '0') {
+        final numVal = num.tryParse(rawWaiting.trim());
+        if (numVal != null && numVal > 0) {
+          final val = numVal.toInt();
+          dtWaitingSince = DateTime.fromMillisecondsSinceEpoch(val > 1e11 ? val : val * 1000);
+        } else {
+          dtWaitingSince = DateTime.tryParse(rawWaiting.trim());
+        }
+      }
     }
 
     // Assignee
@@ -572,6 +628,8 @@ class Conversation {
       channel: ch,
       contact: parsedContact,
       lastMessage: lastMsg,
+      lastPublicMessage: lastPublicMsg,
+      waitingSince: dtWaitingSince,
       assignee: parsedAssignee,
       team: parsedTeam,
       labels: labelsList,

@@ -227,7 +227,9 @@ jobs:
               <key>destination</key>
               <string>export</string>
               <key>signingStyle</key>
-              <string>automatic</string>
+              <string>manual</string>
+              <key>signingCertificate</key>
+              <string>Apple Distribution</string>
               <key>provisioningProfiles</key>
               <dict>
                   <key>com.message.pro.com</key>
@@ -268,7 +270,35 @@ jobs:
             unzip -q "$IPA_FILE" -d "$TMP_UNZIP"
             APP_BUNDLE=$(find "$TMP_UNZIP/Payload" -name "*.app" | head -n 1)
             if [ -n "$APP_BUNDLE" ]; then
-              codesign -d --entitlements :- "$APP_BUNDLE" || true
+              ENTS_OUT=$(codesign -d --entitlements :- "$APP_BUNDLE" 2>&1 || true)
+              echo "$ENTS_OUT"
+              if ! echo "$ENTS_OUT" | grep -q "aps-environment"; then
+                echo "⚠️ aps-environment missing from exported IPA! Re-signing with MessagePro profile entitlements..."
+                PP_FILE="$HOME/Library/MobileDevice/Provisioning Profiles/MessagePro.mobileprovision"
+                ENTS_PLIST="$RUNNER_TEMP/extracted_entitlements.plist"
+                ENTS_PLIST="$ENTS_PLIST" python3 -c '
+          import os, subprocess, plistlib
+          pp = os.path.expanduser("~/Library/MobileDevice/Provisioning Profiles/MessagePro.mobileprovision")
+          out = subprocess.check_output(["security", "cms", "-D", "-i", pp], stderr=subprocess.DEVNULL)
+          prof = plistlib.loads(out)
+          ents = prof.get("Entitlements", {})
+          ents.setdefault("aps-environment", "production")
+          with open(os.environ["ENTS_PLIST"], "wb") as f:
+              plistlib.dump(ents, f)
+          print("Extracted entitlements keys:", list(ents.keys()))
+          '
+                if [ -f "$PP_FILE" ]; then
+                  cp "$PP_FILE" "$APP_BUNDLE/embedded.mobileprovision"
+                fi
+                if [ -d "$APP_BUNDLE/Frameworks" ]; then
+                  find "$APP_BUNDLE/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign "Apple Distribution" --timestamp=none {} \;
+                fi
+                codesign --force --sign "Apple Distribution" --entitlements "$ENTS_PLIST" --timestamp=none "$APP_BUNDLE"
+                echo "=== Re-signed entitlements ==="
+                codesign -d --entitlements :- "$APP_BUNDLE" || true
+                ABS_IPA=$(cd "$(dirname "$IPA_FILE")" && pwd)/$(basename "$IPA_FILE")
+                (cd "$TMP_UNZIP" && rm -f "$ABS_IPA" && zip -qr "$ABS_IPA" Payload)
+              fi
             fi
             rm -rf "$TMP_UNZIP"
             echo "Uploading IPA to App Store Connect via xcrun altool..."

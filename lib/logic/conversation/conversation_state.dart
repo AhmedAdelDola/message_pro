@@ -26,6 +26,10 @@ class ConversationState extends Equatable {
   final int page;
   final bool isLoadingMore;
   final bool hasMore;
+  final String sortBy; // 'newest' | 'oldest'
+
+  String get apiSortBy =>
+      sortBy == 'oldest' ? 'last_activity_at_asc' : 'last_activity_at_desc';
 
   const ConversationState({
     this.conversations = const [],
@@ -49,6 +53,7 @@ class ConversationState extends Equatable {
     this.page = 1,
     this.isLoadingMore = false,
     this.hasMore = true,
+    this.sortBy = 'newest',
   });
 
   ConversationState copyWith({
@@ -73,6 +78,7 @@ class ConversationState extends Equatable {
     int? page,
     bool? isLoadingMore,
     bool? hasMore,
+    String? sortBy,
     bool clearInbox = false,
     bool clearTeam = false,
     bool clearLabel = false,
@@ -102,6 +108,7 @@ class ConversationState extends Equatable {
       page: page ?? this.page,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       hasMore: hasMore ?? this.hasMore,
+      sortBy: sortBy ?? this.sortBy,
     );
   }
 
@@ -128,5 +135,6 @@ class ConversationState extends Equatable {
         page,
         isLoadingMore,
         hasMore,
+        sortBy,
       ];
 }

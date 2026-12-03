@@ -13,6 +13,7 @@ abstract class IConversationOperations {
     int? assigneeId,
     int? assigneeAgentBotId,
     int? lifecycleStageId,
+    String sortBy = 'last_activity_at_desc',
     int page = 1,
   });
 

@@ -199,8 +199,15 @@ class ConversationCubit extends Cubit<ConversationState> {
     if (existing != null) {
       final isIncoming = rawPayload['message_type'] == 0 ||
           rawPayload['message_type']?.toString().toLowerCase() == 'incoming';
+      final isPublicReply = message != null &&
+          !message.isPrivateNote &&
+          !message.isActivity &&
+          (message.isOutgoing || message.isTemplate);
+      final isPublicMsg = message != null && !message.isPrivateNote && !message.isActivity;
       final updated = existing.copyWith(
         lastMessage: message ?? existing.lastMessage,
+        lastPublicMessage: isPublicMsg ? message : existing.lastPublicMessage,
+        clearWaitingSince: isPublicReply,
         unreadCount: existing.unreadCount + (isIncoming ? 1 : 0),
         updatedAt: message?.createdAt ?? DateTime.now(),
       );
@@ -330,7 +337,8 @@ class ConversationCubit extends Cubit<ConversationState> {
         state.selectedAssigneeId != null ||
         state.selectedAssigneeAgentBotId != null ||
         state.status != 'all' ||
-        state.assigneeType != 'all';
+        state.assigneeType != 'all' ||
+        state.sortBy != 'newest';
 
     final hasExistingData = state.conversations.isNotEmpty;
     if (!hasExistingData && !hasActiveFilter) {
@@ -367,6 +375,7 @@ class ConversationCubit extends Cubit<ConversationState> {
           assigneeId: state.selectedAssigneeId,
           assigneeAgentBotId: state.selectedAssigneeAgentBotId,
           lifecycleStageId: state.selectedLifecycleStageId,
+          sortBy: state.apiSortBy,
           page: 1,
         );
         fetchStopwatch.stop();
@@ -448,6 +457,7 @@ class ConversationCubit extends Cubit<ConversationState> {
           assigneeId: state.selectedAssigneeId,
           assigneeAgentBotId: state.selectedAssigneeAgentBotId,
           lifecycleStageId: state.selectedLifecycleStageId,
+          sortBy: state.apiSortBy,
           page: nextPage,
         );
 
@@ -571,6 +581,19 @@ class ConversationCubit extends Cubit<ConversationState> {
     if (state.status == status) return;
     emit(state.copyWith(status: status, isLoading: true, page: 1));
     loadConversations();
+  }
+
+  void setSortBy(String sortBy) {
+    final normalized = sortBy == 'oldest' ? 'oldest' : 'newest';
+    if (state.sortBy == normalized) return;
+    emit(state.copyWith(
+      sortBy: normalized,
+      conversations: const [],
+      isLoading: true,
+      page: 1,
+      hasMore: true,
+    ));
+    loadConversations(refresh: true);
   }
 
   void setAssigneeType(String type) {

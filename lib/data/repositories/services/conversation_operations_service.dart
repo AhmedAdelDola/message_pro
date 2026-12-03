@@ -26,6 +26,7 @@ class ConversationOperationsService implements IConversationOperations {
     int? assigneeId,
     int? assigneeAgentBotId,
     int? lifecycleStageId,
+    String sortBy = 'last_activity_at_desc',
     int page = 1,
   }) async {
     return PerformanceService.traceAsync<Either<Failure, List<Conversation>>>(
@@ -35,7 +36,7 @@ class ConversationOperationsService implements IConversationOperations {
           final params = <String, dynamic>{
             'status': status,
             'page': page,
-            'sort_by': 'last_activity_at_desc',
+            'sort_by': sortBy,
           };
 
           if (assigneeType.isNotEmpty && assigneeType != 'all') {
@@ -75,6 +76,7 @@ class ConversationOperationsService implements IConversationOperations {
           final activeAccId = await _storage.getActiveAccountId();
 
           if (page == 1 &&
+              sortBy == 'last_activity_at_desc' &&
               status == 'all' &&
               assigneeType == 'all' &&
               inboxId == null &&

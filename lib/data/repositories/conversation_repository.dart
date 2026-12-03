@@ -191,6 +191,7 @@ class ConversationRepository implements IConversationRepository {
     int? assigneeId,
     int? assigneeAgentBotId,
     int? lifecycleStageId,
+    String sortBy = 'last_activity_at_desc',
     int page = 1,
   }) =>
       _conversationOps.getConversations(
@@ -202,6 +203,7 @@ class ConversationRepository implements IConversationRepository {
         assigneeId: assigneeId,
         assigneeAgentBotId: assigneeAgentBotId,
         lifecycleStageId: lifecycleStageId,
+        sortBy: sortBy,
         page: page,
       );
 
