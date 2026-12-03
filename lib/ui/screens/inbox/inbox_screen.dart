@@ -46,6 +46,13 @@ class _InboxScreenState extends State<InboxScreen> {
   int _lastAutoPaginatedPage = -1;
   int _autoPaginateAttempts = 0;
   static const int _maxAutoPaginateAttempts = 6;
+  bool _pendingScrollToTop = false;
+
+  void _scrollToTop() {
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
+    }
+  }
 
   @override
   void initState() {
@@ -158,7 +165,11 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   void _onSegmentChanged(String segment) {
-    setState(() => _activeSegment = segment);
+    setState(() {
+      _activeSegment = segment;
+      _pendingScrollToTop = true;
+    });
+    _scrollToTop();
     final cubit = context.read<ConversationCubit>();
     if (segment == 'all') {
       cubit.selectDrawerFilter(assigneeType: 'all');
@@ -174,6 +185,7 @@ class _InboxScreenState extends State<InboxScreen> {
   void _onSelectDrawerItem(String key, String label) {
     setState(() {
       _activeKey = key;
+      _pendingScrollToTop = true;
       if (key == 'all') _activeSegment = 'all';
       if (key == 'mine') _activeSegment = 'mine';
       if (key == 'unassigned') _activeSegment = 'unassigned';
@@ -230,7 +242,9 @@ class _InboxScreenState extends State<InboxScreen> {
           _selectedStatus = val;
           _autoPaginateAttempts = 0;
           _lastAutoPaginatedPage = -1;
+          _pendingScrollToTop = true;
         });
+        _scrollToTop();
         final cubitStatus = val == 'closed' ? 'resolved' : val;
         context.read<ConversationCubit>().setStatus(cubitStatus);
       },
@@ -239,7 +253,9 @@ class _InboxScreenState extends State<InboxScreen> {
           _sortBy = val;
           _autoPaginateAttempts = 0;
           _lastAutoPaginatedPage = -1;
+          _pendingScrollToTop = true;
         });
+        _scrollToTop();
         context.read<ConversationCubit>().setSortBy(val);
       },
       onAdvancedFiltersTap: () {
@@ -484,7 +500,9 @@ class _InboxScreenState extends State<InboxScreen> {
                                 _unrepliedOnly = val;
                                 _autoPaginateAttempts = 0;
                                 _lastAutoPaginatedPage = -1;
+                                _pendingScrollToTop = true;
                               });
+                              _scrollToTop();
                               context
                                   .read<ConversationCubit>()
                                   .setUnrepliedOnly(val);
@@ -604,6 +622,15 @@ class _InboxScreenState extends State<InboxScreen> {
                       ..sort((a, b) => _sortBy == 'oldest'
                           ? a.updatedAt.compareTo(b.updatedAt)
                           : b.updatedAt.compareTo(a.updatedAt));
+                  }
+
+                  if (_pendingScrollToTop &&
+                      !state.isLoading &&
+                      conversations.isNotEmpty) {
+                    _pendingScrollToTop = false;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _scrollToTop();
+                    });
                   }
 
                   return InboxConversationsListView(
