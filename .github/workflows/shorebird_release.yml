@@ -263,6 +263,14 @@ jobs:
           IPA_FILE=$(find build/ios/ipa -name "*.ipa" | head -n 1)
           if [ -n "$IPA_FILE" ] && [ -f "$IPA_FILE" ]; then
             echo "Found generated IPA: $IPA_FILE"
+            echo "=== Verifying signed IPA entitlements ==="
+            TMP_UNZIP=$(mktemp -d)
+            unzip -q "$IPA_FILE" -d "$TMP_UNZIP"
+            APP_BUNDLE=$(find "$TMP_UNZIP/Payload" -name "*.app" | head -n 1)
+            if [ -n "$APP_BUNDLE" ]; then
+              codesign -d --entitlements :- "$APP_BUNDLE" || true
+            fi
+            rm -rf "$TMP_UNZIP"
             echo "Uploading IPA to App Store Connect via xcrun altool..."
             xcrun altool --upload-app -f "$IPA_FILE" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
           fi

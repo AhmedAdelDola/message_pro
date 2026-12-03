@@ -6,6 +6,9 @@ import FirebaseMessaging
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private static let apnsErrorKey = "apns_last_error"
+  private static let apnsTokenLenKey = "apns_last_token_len"
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -24,6 +27,8 @@ import FirebaseMessaging
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
+    UserDefaults.standard.removeObject(forKey: Self.apnsErrorKey)
+    UserDefaults.standard.set(deviceToken.count, forKey: Self.apnsTokenLenKey)
     Messaging.messaging().apnsToken = deviceToken
     super.application(application, didRegisterForRemoteNotificationsWithDeviceToken: deviceToken)
   }
@@ -32,11 +37,31 @@ import FirebaseMessaging
     _ application: UIApplication,
     didFailToRegisterForRemoteNotificationsWithError error: Error
   ) {
+    UserDefaults.standard.set(error.localizedDescription, forKey: Self.apnsErrorKey)
     NSLog("[APNs] Failed to register for remote notifications: \(error.localizedDescription)")
     super.application(application, didFailToRegisterForRemoteNotificationsWithError: error)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let channel = FlutterMethodChannel(
+      name: "com.message.pro.com/apns_diagnostics",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    channel.setMethodCallHandler { call, result in
+      if call.method == "getApnsStatus" {
+        result([
+          "apnsError": UserDefaults.standard.string(forKey: Self.apnsErrorKey) ?? "",
+          "apnsTokenLen": UserDefaults.standard.integer(forKey: Self.apnsTokenLenKey),
+        ])
+      } else if call.method == "reRegisterApns" {
+        DispatchQueue.main.async {
+          UIApplication.shared.registerForRemoteNotifications()
+        }
+        result(true)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }

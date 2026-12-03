@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -47,6 +48,8 @@ class PushNotificationService {
     enableVibration: true,
   );
 
+  static const MethodChannel _apnsDiagChannel =
+      MethodChannel('com.message.pro.com/apns_diagnostics');
   static String? _lastRegisteredToken;
   static String? _lastRegistrationError;
 
@@ -68,6 +71,17 @@ class PushNotificationService {
       } catch (e) {
         result['apnsToken'] = 'error: $e';
       }
+      try {
+        final native = await _apnsDiagChannel.invokeMapMethod<String, dynamic>('getApnsStatus');
+        final err = native?['apnsError']?.toString() ?? '';
+        final len = native?['apnsTokenLen'];
+        if (err.isNotEmpty) {
+          result['apnsNativeError'] = err;
+        }
+        if (len != null && len != 0) {
+          result['apnsNativeTokenBytes'] = '$len';
+        }
+      } catch (_) {}
     }
 
     try {
@@ -445,6 +459,11 @@ class PushNotificationService {
       // On iOS, wait for APNs token to be set by the system before requesting FCM token
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         String? apnsToken = await FirebaseMessaging.instance.getAPNSToken();
+        if (apnsToken == null) {
+          try {
+            await _apnsDiagChannel.invokeMethod('reRegisterApns');
+          } catch (_) {}
+        }
         int retries = 0;
         while (apnsToken == null && retries < 5) {
           retries++;
