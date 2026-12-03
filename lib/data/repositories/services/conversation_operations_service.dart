@@ -27,6 +27,7 @@ class ConversationOperationsService implements IConversationOperations {
     int? assigneeAgentBotId,
     int? lifecycleStageId,
     String sortBy = 'last_activity_at_desc',
+    bool unrepliedOnly = false,
     int page = 1,
   }) async {
     return PerformanceService.traceAsync<Either<Failure, List<Conversation>>>(
@@ -37,6 +38,7 @@ class ConversationOperationsService implements IConversationOperations {
             'status': status,
             'page': page,
             'sort_by': sortBy,
+            'unreplied_only': unrepliedOnly,
           };
 
           if (assigneeType.isNotEmpty && assigneeType != 'all') {
@@ -77,6 +79,7 @@ class ConversationOperationsService implements IConversationOperations {
 
           if (page == 1 &&
               sortBy == 'last_activity_at_desc' &&
+              !unrepliedOnly &&
               status == 'all' &&
               assigneeType == 'all' &&
               inboxId == null &&
@@ -121,44 +124,89 @@ class ConversationOperationsService implements IConversationOperations {
     );
   }
 
+  List<Conversation> _parseConversationList(dynamic data, {String tag = 'Conversations'}) {
+    List list = [];
+    if (data is Map &&
+        data['data'] is Map &&
+        data['data']['payload'] is List) {
+      list = data['data']['payload'];
+    } else if (data is Map &&
+        data['data'] is Map &&
+        data['data']['conversations'] is List) {
+      list = data['data']['conversations'];
+    } else if (data is Map && data['payload'] is List) {
+      list = data['payload'];
+    } else if (data is Map && data['conversations'] is List) {
+      list = data['conversations'];
+    } else if (data is Map && data['data'] is List) {
+      list = data['data'];
+    } else if (data is List) {
+      list = data;
+    }
+
+    final conversations = <Conversation>[];
+    for (final item in list) {
+      if (item is Map) {
+        try {
+          final conv = Conversation.fromJson(Map<String, dynamic>.from(item));
+          if (conv.id > 0) {
+            conversations.add(conv);
+          }
+        } catch (e) {
+          // ignore: avoid_print
+          print('[$tag] Parse error: $e');
+        }
+      }
+    }
+    return conversations;
+  }
+
   @override
   Future<Either<Failure, List<Conversation>>> searchConversations(
     String query, {
     int page = 1,
   }) async {
     try {
-      final response = await _api.get(
-        'conversations/search',
-        queryParameters: {'q': query, 'page': page},
+      final contactFuture = _api.get(
+        'conversations',
+        queryParameters: {
+          'status': 'all',
+          'assignee_type': 'all',
+          'page': page,
+          'sort_by': 'last_activity_at_desc',
+          'contact_query': query,
+        },
       );
+      final contentFuture = _api
+          .get(
+            'conversations/search',
+            queryParameters: {'q': query, 'page': page},
+          )
+          .then<Response?>((r) => r)
+          .catchError((_) => null);
 
-      final data = response.data;
+      final results = await Future.wait([contactFuture, contentFuture]);
+      final contactConvs = _parseConversationList(
+        results[0]?.data,
+        tag: 'ContactSearch',
+      );
+      final contentConvs = results[1] != null
+          ? _parseConversationList(results[1]!.data, tag: 'MessageSearch')
+          : const <Conversation>[];
 
-      List list = [];
-      if (data is Map &&
-          data['data'] != null &&
-          data['data']['payload'] != null) {
-        list = data['data']['payload'];
-      } else if (data is Map && data['payload'] != null) {
-        list = data['payload'];
-      } else if (data is Map && data['data'] is List) {
-        list = data['data'];
-      } else if (data is List) {
-        list = data;
+      final merged = <int, Conversation>{};
+      for (final c in contactConvs) {
+        merged[c.id] = c;
+      }
+      for (final c in contentConvs) {
+        merged.putIfAbsent(c.id, () => c);
       }
 
-      final conversations = <Conversation>[];
-      for (final item in list) {
-        if (item is Map) {
-          try {
-            final conv = Conversation.fromJson(Map<String, dynamic>.from(item));
-            if (conv.id > 0) {
-              conversations.add(conv);
-            }
-          } catch (_) {}
-        }
-      }
-      return Right(conversations);
+      // ignore: avoid_print
+      print(
+        '[SearchConversations] q="$query" -> contact=${contactConvs.length}, msg=${contentConvs.length}, total=${merged.length}',
+      );
+      return Right(merged.values.toList());
     } on DioException catch (e) {
       return Left(ServerFailure(e.message ?? 'فشل في البحث عن المحادثات'));
     } catch (e) {

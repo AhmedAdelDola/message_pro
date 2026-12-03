@@ -338,7 +338,8 @@ class ConversationCubit extends Cubit<ConversationState> {
         state.selectedAssigneeAgentBotId != null ||
         state.status != 'all' ||
         state.assigneeType != 'all' ||
-        state.sortBy != 'newest';
+        state.sortBy != 'newest' ||
+        state.unrepliedOnly;
 
     final hasExistingData = state.conversations.isNotEmpty;
     if (!hasExistingData && !hasActiveFilter) {
@@ -376,6 +377,7 @@ class ConversationCubit extends Cubit<ConversationState> {
           assigneeAgentBotId: state.selectedAssigneeAgentBotId,
           lifecycleStageId: state.selectedLifecycleStageId,
           sortBy: state.apiSortBy,
+          unrepliedOnly: state.unrepliedOnly,
           page: 1,
         );
         fetchStopwatch.stop();
@@ -458,6 +460,7 @@ class ConversationCubit extends Cubit<ConversationState> {
           assigneeAgentBotId: state.selectedAssigneeAgentBotId,
           lifecycleStageId: state.selectedLifecycleStageId,
           sortBy: state.apiSortBy,
+          unrepliedOnly: state.unrepliedOnly,
           page: nextPage,
         );
 
@@ -588,6 +591,18 @@ class ConversationCubit extends Cubit<ConversationState> {
     if (state.sortBy == normalized) return;
     emit(state.copyWith(
       sortBy: normalized,
+      conversations: const [],
+      isLoading: true,
+      page: 1,
+      hasMore: true,
+    ));
+    loadConversations(refresh: true);
+  }
+
+  void setUnrepliedOnly(bool unrepliedOnly) {
+    if (state.unrepliedOnly == unrepliedOnly) return;
+    emit(state.copyWith(
+      unrepliedOnly: unrepliedOnly,
       conversations: const [],
       isLoading: true,
       page: 1,

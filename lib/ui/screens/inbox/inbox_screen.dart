@@ -43,9 +43,6 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _isSearchingServer = false;
 
   String _activeKey = 'all';
-  int _lastAutoPaginatedTotal = -1;
-  int _autoPaginateAttempts = 0;
-  static const int _maxAutoPaginateAttempts = 4;
 
   @override
   void initState() {
@@ -60,15 +57,30 @@ class _InboxScreenState extends State<InboxScreen> {
     });
   }
 
+  String _stripInvisibleBidi(String s) {
+    return s.replaceAll(RegExp(r'[\u200B-\u200F\u202A-\u202E\u2066-\u2069]'), '');
+  }
+
+  String _normalizeArabic(String s) {
+    return _stripInvisibleBidi(s)
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+        .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+        .replaceAll('ى', 'ي')
+        .replaceAll('ة', 'ه')
+        .toLowerCase()
+        .trim();
+  }
+
   String _normalizeSearchQueryForServer(String raw) {
-    final cleaned = raw.replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
+    final visible = _stripInvisibleBidi(raw).trim();
+    final cleaned = visible.replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
     if (cleaned.length >= 5 && RegExp(r'^\+?[0-9]+$').hasMatch(cleaned)) {
       if (cleaned.startsWith('00') && cleaned.length > 7) {
         return '+${cleaned.substring(2)}';
       }
       return cleaned;
     }
-    return raw;
+    return visible;
   }
 
   bool _isUnreplied(Conversation c, String activeStatusFilter) {
@@ -104,9 +116,19 @@ class _InboxScreenState extends State<InboxScreen> {
       setState(() => _isSearchingServer = true);
       try {
         final serverQuery = _normalizeSearchQueryForServer(trimmed);
-        final res = await context.read<ConversationCubit>().searchConversations(
+        var res = await context.read<ConversationCubit>().searchConversations(
           serverQuery,
         );
+        // If server returned empty for Arabic query with hamza/tashkeel, retry normalized
+        final arabicNorm = _normalizeArabic(serverQuery);
+        final shouldRetryArabic = res.fold((_) => false, (l) => l.isEmpty) &&
+            arabicNorm.isNotEmpty &&
+            arabicNorm != serverQuery.toLowerCase();
+        if (shouldRetryArabic && mounted && _searchController.text.trim() == trimmed) {
+          res = await context.read<ConversationCubit>().searchConversations(
+            arabicNorm,
+          );
+        }
         if (!mounted || _searchController.text.trim() != trimmed) return;
         res.fold(
           (_) => setState(() => _isSearchingServer = false),
@@ -201,20 +223,12 @@ class _InboxScreenState extends State<InboxScreen> {
       selectedStatus: _selectedStatus,
       sortBy: _sortBy,
       onStatusChanged: (val) {
-        setState(() {
-          _selectedStatus = val;
-          _autoPaginateAttempts = 0;
-          _lastAutoPaginatedTotal = -1;
-        });
+        setState(() => _selectedStatus = val);
         final cubitStatus = val == 'closed' ? 'resolved' : val;
         context.read<ConversationCubit>().setStatus(cubitStatus);
       },
       onSortChanged: (val) {
-        setState(() {
-          _sortBy = val;
-          _autoPaginateAttempts = 0;
-          _lastAutoPaginatedTotal = -1;
-        });
+        setState(() => _sortBy = val);
         context.read<ConversationCubit>().setSortBy(val);
       },
       onAdvancedFiltersTap: () {
@@ -454,11 +468,12 @@ class _InboxScreenState extends State<InboxScreen> {
                           child: Switch(
                             value: _unrepliedOnly,
                             activeThumbColor: AppColors.primary,
-                            onChanged: (val) => setState(() {
-                              _unrepliedOnly = val;
-                              _autoPaginateAttempts = 0;
-                              _lastAutoPaginatedTotal = -1;
-                            }),
+                            onChanged: (val) {
+                              setState(() => _unrepliedOnly = val);
+                              context
+                                  .read<ConversationCubit>()
+                                  .setUnrepliedOnly(val);
+                            },
                           ),
                         ),
                         Text(
@@ -494,26 +509,6 @@ class _InboxScreenState extends State<InboxScreen> {
                     conversations = conversations
                         .where((c) => _isUnreplied(c, state.status))
                         .toList();
-                    if (conversations.length < 10 &&
-                        state.hasMore &&
-                        !state.isLoadingMore &&
-                        !state.isLoading &&
-                        state.errorMessage == null &&
-                        _autoPaginateAttempts < _maxAutoPaginateAttempts &&
-                        _lastAutoPaginatedTotal != state.conversations.length) {
-                      _lastAutoPaginatedTotal = state.conversations.length;
-                      _autoPaginateAttempts++;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) {
-                          context
-                              .read<ConversationCubit>()
-                              .loadMoreConversations();
-                        }
-                      });
-                    }
-                  } else {
-                    _lastAutoPaginatedTotal = -1;
-                    _autoPaginateAttempts = 0;
                   }
 
                   final isAllTab =
@@ -538,15 +533,19 @@ class _InboxScreenState extends State<InboxScreen> {
                       combined[c.id] = c;
                     }
                     // Also include local matches from already-loaded conversations
-                    final cleanQueryDigits = query.replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
+                    final cleanQueryDigits = _stripInvisibleBidi(query)
+                        .replaceAll(RegExp(r'[\s\-\(\)\.]'), '');
                     final isPhoneQuery = cleanQueryDigits.length >= 5 &&
                         RegExp(r'^\+?[0-9]+$').hasMatch(cleanQueryDigits);
                     final queryDigitsNoPlus = cleanQueryDigits.replaceAll('+', '');
+                    final normQuery = _normalizeArabic(query);
                     for (final c in state.conversations) {
                       if (combined.containsKey(c.id)) continue;
                       final name = c.contact.name.toLowerCase();
+                      final normName = _normalizeArabic(c.contact.name);
                       final snippet = (c.lastMessage?.content ?? '')
                           .toLowerCase();
+                      final normSnippet = _normalizeArabic(c.lastMessage?.content ?? '');
                       final email = (c.contact.email ?? '').toLowerCase();
                       final phone = (c.contact.phoneNumber ?? '').toLowerCase();
                       final phoneDigits = phone
@@ -558,7 +557,9 @@ class _InboxScreenState extends State<InboxScreen> {
                               (phoneDigits.contains(queryDigitsNoPlus) ||
                                   queryDigitsNoPlus.endsWith(phoneDigits)));
                       if (name.contains(query) ||
+                          normName.contains(normQuery) ||
                           snippet.contains(query) ||
+                          normSnippet.contains(normQuery) ||
                           email.contains(query) ||
                           phoneMatches) {
                         combined[c.id] = c;

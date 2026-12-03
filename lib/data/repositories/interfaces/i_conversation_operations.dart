@@ -14,6 +14,7 @@ abstract class IConversationOperations {
     int? assigneeAgentBotId,
     int? lifecycleStageId,
     String sortBy = 'last_activity_at_desc',
+    bool unrepliedOnly = false,
     int page = 1,
   });
 

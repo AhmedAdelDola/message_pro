@@ -192,6 +192,7 @@ class ConversationRepository implements IConversationRepository {
     int? assigneeAgentBotId,
     int? lifecycleStageId,
     String sortBy = 'last_activity_at_desc',
+    bool unrepliedOnly = false,
     int page = 1,
   }) =>
       _conversationOps.getConversations(
@@ -204,6 +205,7 @@ class ConversationRepository implements IConversationRepository {
         assigneeAgentBotId: assigneeAgentBotId,
         lifecycleStageId: lifecycleStageId,
         sortBy: sortBy,
+        unrepliedOnly: unrepliedOnly,
         page: page,
       );
 
