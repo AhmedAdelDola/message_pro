@@ -43,6 +43,9 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _isSearchingServer = false;
 
   String _activeKey = 'all';
+  int _lastAutoPaginatedPage = -1;
+  int _autoPaginateAttempts = 0;
+  static const int _maxAutoPaginateAttempts = 6;
 
   @override
   void initState() {
@@ -223,12 +226,20 @@ class _InboxScreenState extends State<InboxScreen> {
       selectedStatus: _selectedStatus,
       sortBy: _sortBy,
       onStatusChanged: (val) {
-        setState(() => _selectedStatus = val);
+        setState(() {
+          _selectedStatus = val;
+          _autoPaginateAttempts = 0;
+          _lastAutoPaginatedPage = -1;
+        });
         final cubitStatus = val == 'closed' ? 'resolved' : val;
         context.read<ConversationCubit>().setStatus(cubitStatus);
       },
       onSortChanged: (val) {
-        setState(() => _sortBy = val);
+        setState(() {
+          _sortBy = val;
+          _autoPaginateAttempts = 0;
+          _lastAutoPaginatedPage = -1;
+        });
         context.read<ConversationCubit>().setSortBy(val);
       },
       onAdvancedFiltersTap: () {
@@ -469,7 +480,11 @@ class _InboxScreenState extends State<InboxScreen> {
                             value: _unrepliedOnly,
                             activeThumbColor: AppColors.primary,
                             onChanged: (val) {
-                              setState(() => _unrepliedOnly = val);
+                              setState(() {
+                                _unrepliedOnly = val;
+                                _autoPaginateAttempts = 0;
+                                _lastAutoPaginatedPage = -1;
+                              });
                               context
                                   .read<ConversationCubit>()
                                   .setUnrepliedOnly(val);
@@ -509,6 +524,26 @@ class _InboxScreenState extends State<InboxScreen> {
                     conversations = conversations
                         .where((c) => _isUnreplied(c, state.status))
                         .toList();
+                    if (conversations.length < 10 &&
+                        state.hasMore &&
+                        !state.isLoadingMore &&
+                        !state.isLoading &&
+                        state.errorMessage == null &&
+                        _autoPaginateAttempts < _maxAutoPaginateAttempts &&
+                        _lastAutoPaginatedPage != state.page) {
+                      _lastAutoPaginatedPage = state.page;
+                      _autoPaginateAttempts++;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          context
+                              .read<ConversationCubit>()
+                              .loadMoreConversations();
+                        }
+                      });
+                    }
+                  } else {
+                    _lastAutoPaginatedPage = -1;
+                    _autoPaginateAttempts = 0;
                   }
 
                   final isAllTab =

@@ -262,7 +262,42 @@ class ConversationCubit extends Cubit<ConversationState> {
     _realtimeHandler.activeAccountId = accId;
     loadAuxiliaryData();
     loadFilterOptions();
-    loadConversations(refresh: false);
+    if (state.conversations.isEmpty) {
+      loadConversations(refresh: false);
+      return;
+    }
+    await _syncOnReconnect();
+  }
+
+  Future<void> _syncOnReconnect() async {
+    if (isClosed) return;
+    final result = await repo.getConversations(
+      status: state.status,
+      assigneeType: state.assigneeType,
+      inboxId: state.selectedInboxId,
+      teamId: state.selectedTeamId,
+      label: state.selectedLabel,
+      assigneeId: state.selectedAssigneeId,
+      assigneeAgentBotId: state.selectedAssigneeAgentBotId,
+      lifecycleStageId: state.selectedLifecycleStageId,
+      sortBy: state.apiSortBy,
+      unrepliedOnly: state.unrepliedOnly,
+      page: 1,
+    );
+    if (isClosed) return;
+    result.fold((_) {}, (freshPage1) {
+      if (isClosed) return;
+      final mergedMap = <int, Conversation>{
+        for (final c in state.conversations) c.id: c,
+      };
+      for (final c in freshPage1) {
+        mergedMap[c.id] = c;
+      }
+      emit(state.copyWith(
+        conversations: mergedMap.values.toList(),
+        errorMessage: null,
+      ));
+    });
   }
 
   // --- Auxiliary & Filter Options ---
@@ -478,7 +513,11 @@ class ConversationCubit extends Cubit<ConversationState> {
             final newItems = list.where((c) => !existingIds.contains(c.id)).toList();
 
             if (newItems.isEmpty) {
-              emit(state.copyWith(isLoadingMore: false, hasMore: false));
+              emit(state.copyWith(
+                isLoadingMore: false,
+                page: nextPage,
+                hasMore: state.unrepliedOnly && list.isNotEmpty,
+              ));
               return;
             }
 
@@ -486,7 +525,7 @@ class ConversationCubit extends Cubit<ConversationState> {
               conversations: [...state.conversations, ...newItems],
               isLoadingMore: false,
               page: nextPage,
-              hasMore: list.length >= 15,
+              hasMore: state.unrepliedOnly ? list.isNotEmpty : list.length >= 15,
             ));
           },
         );
