@@ -217,6 +217,19 @@ jobs:
                       content = base64.b64decode(custom).decode("utf-8")
                   except Exception:
                       content = custom
+              # Ensure we export locally first so we can verify/fix aps-environment before uploading
+              import re
+              content = re.sub(
+                  r"(<key>destination</key>\s*<string>)upload(</string>)",
+                  r"\1export\2",
+                  content,
+              )
+              if "provisioningProfiles" in content and "MessagePro" in content:
+                  content = re.sub(
+                      r"(<key>signingStyle</key>\s*<string>)automatic(</string>)",
+                      r"\1manual\2",
+                      content,
+                  )
           else:
               content = f"""<?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -248,11 +261,16 @@ jobs:
           print("ios/ExportOptions.plist prepared successfully.")
           '
 
+          EXTRA_EXPORT_FLAGS=""
+          if grep -q "<string>automatic</string>" ios/ExportOptions.plist; then
+            EXTRA_EXPORT_FLAGS="-allowProvisioningUpdates"
+          fi
+
           xcodebuild -exportArchive \
             -archivePath build/ios/archive/Runner.xcarchive \
             -exportPath build/ios/ipa \
             -exportOptionsPlist ios/ExportOptions.plist \
-            -allowProvisioningUpdates \
+            $EXTRA_EXPORT_FLAGS \
             -authenticationKeyID "$KEY_ID" \
             -authenticationKeyIssuerID "$ISSUER_ID" \
             -authenticationKeyPath "$PWD/private_keys/AuthKey_$KEY_ID.p8" \
