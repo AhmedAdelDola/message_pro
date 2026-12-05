@@ -91,7 +91,7 @@ class _VideoThumbnailPreviewState extends State<VideoThumbnailPreview> {
     final controller = VideoPlayerController.networkUrl(uri);
     _controller = controller;
     try {
-      await controller.initialize();
+      await controller.initialize().timeout(const Duration(seconds: 10));
       await controller.setVolume(0);
       if (!mounted) {
         await controller.dispose();

@@ -10,7 +10,9 @@ class ScheduledMessageService {
   final ApiClient _api;
 
   ScheduledMessageService({ApiClient? apiClient})
-      : _api = apiClient ?? sl<ApiClient>();
+    : _api =
+          apiClient ??
+          (sl.isRegistered<ApiClient>() ? sl<ApiClient>() : ApiClient());
 
   /// Formats [dt] in local time as ISO8601 with explicit UTC offset
   /// (e.g. `2026-11-30T17:00:00+02:00`), as required by the backend API.
@@ -32,7 +34,10 @@ class ScheduledMessageService {
     return '$y-$m-${d}T$hh:$mm:$ss$sign$offHours:$offMins';
   }
 
-  String _extractErrorMessage(DioException e, {String fallback = 'Request failed'}) {
+  String _extractErrorMessage(
+    DioException e, {
+    String fallback = 'Request failed',
+  }) {
     final data = e.response?.data;
     if (data is Map) {
       final err = data['error']?.toString().trim();
@@ -172,9 +177,7 @@ class ScheduledMessageService {
     try {
       final response = await _api.patch(
         'conversations/$conversationId/scheduled_messages/$scheduledId',
-        data: {
-          'scheduled_at': formatIso8601WithOffset(scheduledAt),
-        },
+        data: {'scheduled_at': formatIso8601WithOffset(scheduledAt)},
       );
       if (response.data is Map) {
         return Right(

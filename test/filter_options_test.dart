@@ -34,6 +34,8 @@ class FakeConversationRepository implements IConversationRepository {
     int? assigneeAgentBotId,
     int? lifecycleStageId,
     int page = 1,
+    String sortBy = 'last_activity_at_desc',
+    bool unrepliedOnly = false,
   }) async {
     getConversationsCallCount++;
     lastGetConversationsParams = {
@@ -46,6 +48,8 @@ class FakeConversationRepository implements IConversationRepository {
       'assigneeAgentBotId': assigneeAgentBotId,
       'lifecycleStageId': lifecycleStageId,
       'page': page,
+      'sortBy': sortBy,
+      'unrepliedOnly': unrepliedOnly,
     };
     return const Right(<Conversation>[]);
   }

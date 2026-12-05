@@ -9,15 +9,25 @@ import '../models/notification_item.dart';
 import '../models/notification_settings.dart';
 
 abstract class INotificationRepository {
-  Future<Either<Failure, List<NotificationItem>>> getNotifications({int page = 1, bool includeRead = false, bool includeSnoozed = false});
+  Future<Either<Failure, List<NotificationItem>>> getNotifications({
+    int page = 1,
+    bool includeRead = false,
+    bool includeSnoozed = false,
+  });
   Future<Either<Failure, void>> markAsRead(int id);
   Future<Either<Failure, void>> markAsUnread(int id);
   Future<Either<Failure, void>> archiveNotification(int id);
   Future<Either<Failure, void>> markAllAsRead();
   Future<Either<Failure, int>> getUnreadCount();
   Future<Either<Failure, NotificationSettings>> getNotificationSettings();
-  Future<Either<Failure, NotificationSettings>> updateNotificationSettings(NotificationSettings settings);
-  Future<Either<Failure, void>> registerPushToken(String token, {String deviceName = 'android'});
+  Future<Either<Failure, NotificationSettings>> updateNotificationSettings(
+    NotificationSettings settings,
+  );
+  Future<Either<Failure, void>> registerPushToken(
+    String token, {
+    String deviceName = 'android',
+    int? accountId,
+  });
   Future<Either<Failure, void>> unregisterPushToken(String token);
 }
 
@@ -33,27 +43,27 @@ class NotificationRepository implements INotificationRepository {
     bool includeSnoozed = false,
   }) async {
     try {
-      final query = <String, dynamic>{
-        'page': page,
-        'sort_order': 'desc',
-      };
+      final query = <String, dynamic>{'page': page, 'sort_order': 'desc'};
       if (includeRead) query['includes[]'] = 'read';
       if (includeSnoozed) query['includes[]'] = 'snoozed';
 
-      final response = await _api.get(
-        'notifications',
-        queryParameters: query,
-      );
+      final response = await _api.get('notifications', queryParameters: query);
       final data = response.data;
       List list = [];
-      if (data is Map && data['data'] != null && data['data']['payload'] != null) {
+      if (data is Map &&
+          data['data'] != null &&
+          data['data']['payload'] != null) {
         list = data['data']['payload'];
       } else if (data is Map && data['payload'] != null) {
         list = data['payload'];
       } else if (data is List) {
         list = data;
       }
-      return Right(list.map((n) => NotificationItem.fromJson(n as Map<String, dynamic>)).toList());
+      return Right(
+        list
+            .map((n) => NotificationItem.fromJson(n as Map<String, dynamic>))
+            .toList(),
+      );
     } on DioException catch (e) {
       return Left(ServerFailure(e.message ?? 'فشل تحميل الإشعارات'));
     } catch (e) {
@@ -122,7 +132,8 @@ class NotificationRepository implements INotificationRepository {
   }
 
   @override
-  Future<Either<Failure, NotificationSettings>> getNotificationSettings() async {
+  Future<Either<Failure, NotificationSettings>>
+  getNotificationSettings() async {
     try {
       Response? response;
       // 1. Try A/notification_settings
@@ -139,7 +150,9 @@ class NotificationRepository implements INotificationRepository {
         if (data is Map<String, dynamic>) {
           return Right(NotificationSettings.fromJson(data));
         } else if (data is Map) {
-          return Right(NotificationSettings.fromJson(Map<String, dynamic>.from(data)));
+          return Right(
+            NotificationSettings.fromJson(Map<String, dynamic>.from(data)),
+          );
         }
       }
 
@@ -160,11 +173,16 @@ class NotificationRepository implements INotificationRepository {
   }
 
   @override
-  Future<Either<Failure, NotificationSettings>> updateNotificationSettings(NotificationSettings settings) async {
+  Future<Either<Failure, NotificationSettings>> updateNotificationSettings(
+    NotificationSettings settings,
+  ) async {
     // 1. Save locally immediately
     try {
       final storage = SecureStorageService();
-      await storage.setString('cached_notification_settings', jsonEncode(settings.toJson()));
+      await storage.setString(
+        'cached_notification_settings',
+        jsonEncode(settings.toJson()),
+      );
     } catch (_) {}
 
     try {
@@ -175,7 +193,8 @@ class NotificationRepository implements INotificationRepository {
           'selected_push_flags': settings.selectedPushFlags,
           'selected_mobile_push_flags': settings.selectedPushFlags.map((f) {
             if (f.startsWith('mobile_push_')) return f;
-            if (f.startsWith('push_')) return f.replaceFirst('push_', 'mobile_push_');
+            if (f.startsWith('push_'))
+              return f.replaceFirst('push_', 'mobile_push_');
             return 'mobile_push_$f';
           }).toList(),
         },
@@ -184,17 +203,11 @@ class NotificationRepository implements INotificationRepository {
 
       // 1. Try PUT A/notification_settings (Standard Chatwoot & C:\crm method)
       try {
-        response = await _api.put(
-          'notification_settings',
-          data: payload,
-        );
+        response = await _api.put('notification_settings', data: payload);
       } catch (_) {
         // 2. Try PATCH A/notification_settings
         try {
-          response = await _api.patch(
-            'notification_settings',
-            data: payload,
-          );
+          response = await _api.patch('notification_settings', data: payload);
         } catch (_) {
           // 3. Fallback to PUT profile/notification_settings
           try {
@@ -211,7 +224,9 @@ class NotificationRepository implements INotificationRepository {
         if (data is Map<String, dynamic>) {
           return Right(NotificationSettings.fromJson(data));
         } else if (data is Map) {
-          return Right(NotificationSettings.fromJson(Map<String, dynamic>.from(data)));
+          return Right(
+            NotificationSettings.fromJson(Map<String, dynamic>.from(data)),
+          );
         }
       }
 
@@ -223,7 +238,11 @@ class NotificationRepository implements INotificationRepository {
   }
 
   @override
-  Future<Either<Failure, void>> registerPushToken(String token, {String deviceName = 'android'}) async {
+  Future<Either<Failure, void>> registerPushToken(
+    String token, {
+    String deviceName = 'android',
+    int? accountId,
+  }) async {
     try {
       final isIos = defaultTargetPlatform == TargetPlatform.iOS;
       final platform = isIos ? 'ios' : 'android';
@@ -232,6 +251,9 @@ class NotificationRepository implements INotificationRepository {
 
       await _api.post(
         'notification_subscriptions',
+        options: accountId == null
+            ? null
+            : Options(extra: {'account_id_override': accountId}),
         data: {
           'subscription_type': 'fcm',
           'subscription_attributes': {
@@ -251,7 +273,9 @@ class NotificationRepository implements INotificationRepository {
       );
       return const Right(null);
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'فشل تسجيل معرف الجهاز للإشعارات'));
+      return Left(
+        ServerFailure(e.message ?? 'فشل تسجيل معرف الجهاز للإشعارات'),
+      );
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }
@@ -262,9 +286,7 @@ class NotificationRepository implements INotificationRepository {
     try {
       await _api.delete(
         'notification_subscriptions',
-        data: {
-          'push_token': token,
-        },
+        data: {'push_token': token},
       );
       return const Right(null);
     } on DioException catch (e) {
@@ -274,4 +296,3 @@ class NotificationRepository implements INotificationRepository {
     }
   }
 }
-

@@ -12,6 +12,7 @@ enum NetworkConnectionState { online, reconnecting, offline }
 class NetworkStatusService {
   final ActionCableClient ws;
   final SecureStorageService storage;
+  final Future<void> Function()? onReachable;
 
   final _controller = StreamController<NetworkConnectionState>.broadcast();
   Stream<NetworkConnectionState> get statusStream => _controller.stream;
@@ -23,10 +24,13 @@ class NetworkStatusService {
   Timer? _debounceTimer;
   Timer? _pollTimer;
   bool _started = false;
+  bool _isChecking = false;
+  bool _checkPending = false;
 
   NetworkStatusService({
     required this.ws,
     required this.storage,
+    this.onReachable,
   });
 
   void start() {
@@ -59,35 +63,56 @@ class NetworkStatusService {
   }
 
   Future<void> _verifyReachability() async {
-    final reachable = await hasInternetAccess();
-    if (!reachable) {
-      _emitState(NetworkConnectionState.offline);
-      _startRecoveryPolling();
-    } else if (!ws.isConnected) {
-      // Internet is up, socket is still reconnecting
-      _emitState(NetworkConnectionState.reconnecting);
-      _startRecoveryPolling();
-    } else {
-      _pollTimer?.cancel();
-      _emitState(NetworkConnectionState.online);
+    await _runExclusiveCheck(() async {
+      final reachable = await hasInternetAccess();
+      if (!reachable) {
+        _emitState(NetworkConnectionState.offline);
+        _startRecoveryPolling();
+      } else if (!ws.isConnected) {
+        // Internet is up, socket is still reconnecting
+        _emitState(NetworkConnectionState.reconnecting);
+        _startRecoveryPolling();
+      } else {
+        _pollTimer?.cancel();
+        _emitState(NetworkConnectionState.online);
+      }
+    });
+  }
+
+  Future<void> _runExclusiveCheck(Future<void> Function() check) async {
+    if (_isChecking) {
+      _checkPending = true;
+      return;
+    }
+    _isChecking = true;
+    try {
+      await check();
+    } finally {
+      _isChecking = false;
+      if (_checkPending) {
+        _checkPending = false;
+        unawaited(_verifyReachability());
+      }
     }
   }
 
   void _startRecoveryPolling() {
     if (_pollTimer?.isActive == true) return;
     _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
-      final reachable = await hasInternetAccess();
-      if (reachable) {
-        await ws.ensureConnected();
-        if (ws.isConnected) {
-          _pollTimer?.cancel();
-          _emitState(NetworkConnectionState.online);
+      await _runExclusiveCheck(() async {
+        final reachable = await hasInternetAccess();
+        if (reachable) {
+          await ws.ensureConnected();
+          if (ws.isConnected) {
+            _pollTimer?.cancel();
+            _emitState(NetworkConnectionState.online);
+          } else {
+            _emitState(NetworkConnectionState.reconnecting);
+          }
         } else {
-          _emitState(NetworkConnectionState.reconnecting);
+          _emitState(NetworkConnectionState.offline);
         }
-      } else {
-        _emitState(NetworkConnectionState.offline);
-      }
+      });
     });
   }
 
@@ -96,12 +121,15 @@ class NetworkStatusService {
   Future<bool> hasInternetAccess() async {
     try {
       final base = await storage.getBaseUrl();
-      final uri = Uri.tryParse(base.isNotEmpty ? base : AppConfig.defaultBaseUrl);
+      final uri = Uri.tryParse(
+        base.isNotEmpty ? base : AppConfig.defaultBaseUrl,
+      );
       final host = (uri != null && uri.host.isNotEmpty)
           ? uri.host
           : 'omni.message-pro.com';
-      final result = await InternetAddress.lookup(host)
-          .timeout(const Duration(seconds: 4));
+      final result = await InternetAddress.lookup(
+        host,
+      ).timeout(const Duration(seconds: 4));
       return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
     } catch (_) {
       return false;
@@ -110,7 +138,11 @@ class NetworkStatusService {
 
   void _emitState(NetworkConnectionState next) {
     if (_currentState == next) return;
+    final recovered =
+        next == NetworkConnectionState.online &&
+        _currentState != NetworkConnectionState.online;
     _currentState = next;
+    if (recovered && onReachable != null) unawaited(onReachable!());
     if (!_controller.isClosed) {
       _controller.add(next);
     }

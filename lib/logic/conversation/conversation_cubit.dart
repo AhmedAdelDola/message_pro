@@ -6,6 +6,7 @@ import '../../core/error/failures.dart';
 import '../../core/network/websocket_client.dart';
 import '../../core/services/performance_service.dart';
 import '../../core/storage/secure_storage_service.dart';
+import '../../core/utils/request_generation.dart';
 import '../../data/models/contact.dart';
 import '../../data/models/conversation.dart';
 import '../../data/models/conversation_filter_options.dart';
@@ -13,6 +14,7 @@ import '../../data/models/message.dart';
 import '../../data/repositories/conversation_repository.dart';
 import 'conversation_state.dart';
 import 'handlers/conversation_realtime_handler.dart';
+import 'services/conversation_batch_merger.dart';
 import 'services/conversation_filter_helper.dart';
 
 /// Cubit responsible for orchestrating conversation lists, filtering, pagination, and actions.
@@ -23,10 +25,12 @@ class ConversationCubit extends Cubit<ConversationState> {
   final ActionCableClient ws;
   final SecureStorageService _storage;
   final Stopwatch renderStopwatch = Stopwatch();
+  final RequestGeneration _conversationRequests = RequestGeneration();
   late final ConversationRealtimeHandler _realtimeHandler;
 
   static const Duration _realtimeBatchWindow = Duration(milliseconds: 80);
   final Map<int, Conversation> _pendingConvUpdates = {};
+  final Set<int> _pendingMoveToTopIds = {};
   final Set<int> _fetchingMissingConvIds = {};
   Timer? _batchFlushTimer;
   DateTime? _lastImmediateEmitAt;
@@ -35,12 +39,9 @@ class ConversationCubit extends Cubit<ConversationState> {
     required this.repo,
     required this.ws,
     SecureStorageService? storage,
-  })  : _storage = storage ?? SecureStorageService(),
-        super(const ConversationState()) {
-    _realtimeHandler = ConversationRealtimeHandler(
-      ws: ws,
-      storage: _storage,
-    );
+  }) : _storage = storage ?? SecureStorageService(),
+       super(const ConversationState()) {
+    _realtimeHandler = ConversationRealtimeHandler(ws: ws, storage: _storage);
     _init();
   }
 
@@ -80,7 +81,8 @@ class ConversationCubit extends Cubit<ConversationState> {
     bool moveToTop = false,
   }) {
     final now = DateTime.now();
-    final canEmitImmediately = (_batchFlushTimer == null || !_batchFlushTimer!.isActive) &&
+    final canEmitImmediately =
+        (_batchFlushTimer == null || !_batchFlushTimer!.isActive) &&
         (_lastImmediateEmitAt == null ||
             now.difference(_lastImmediateEmitAt!) >= _realtimeBatchWindow);
 
@@ -93,6 +95,7 @@ class ConversationCubit extends Cubit<ConversationState> {
     }
 
     _pendingConvUpdates[conv.id] = conv;
+    if (moveToTop) _pendingMoveToTopIds.add(conv.id);
     _batchFlushTimer ??= Timer(_realtimeBatchWindow, _flushPendingUpdates);
     if (!_batchFlushTimer!.isActive) {
       _batchFlushTimer = Timer(_realtimeBatchWindow, _flushPendingUpdates);
@@ -104,33 +107,25 @@ class ConversationCubit extends Cubit<ConversationState> {
     if (isClosed || _pendingConvUpdates.isEmpty) return;
     final batch = Map<int, Conversation>.from(_pendingConvUpdates);
     _pendingConvUpdates.clear();
+    final moveToTopIds = Set<int>.from(_pendingMoveToTopIds);
+    _pendingMoveToTopIds.clear();
     _lastImmediateEmitAt = DateTime.now();
-    _applyConversationBatch(batch, moveToTop: true);
+    _applyConversationBatch(batch, moveToTopIds: moveToTopIds);
   }
 
   void _applyConversationBatch(
     Map<int, Conversation> batch, {
     bool moveToTop = true,
+    Set<int>? moveToTopIds,
   }) {
     if (batch.isEmpty || isClosed) return;
-    final existingMap = <int, Conversation>{
-      for (final c in state.conversations) c.id: c,
-    };
-
-    final updatedTop = <Conversation>[];
-    for (final entry in batch.entries) {
-      existingMap.remove(entry.key);
-      updatedTop.add(entry.value);
-    }
-    updatedTop.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-
-    final merged = moveToTop
-        ? [...updatedTop, ...existingMap.values]
-        : [
-            for (final c in state.conversations) batch[c.id] ?? c,
-            for (final entry in batch.entries)
-              if (!state.conversations.any((c) => c.id == entry.key)) entry.value,
-          ];
+    final idsToMove =
+        moveToTopIds ?? (moveToTop ? batch.keys.toSet() : const <int>{});
+    final merged = ConversationBatchMerger.merge(
+      current: state.conversations,
+      updates: batch,
+      moveToTopIds: idsToMove,
+    );
 
     emit(state.copyWith(conversations: merged));
   }
@@ -145,7 +140,8 @@ class ConversationCubit extends Cubit<ConversationState> {
   }
 
   void _handleConversationCreated(Conversation conv) {
-    if (!ConversationFilterHelper.matchesStatusFilter(conv, state.status)) return;
+    if (!ConversationFilterHelper.matchesStatusFilter(conv, state.status))
+      return;
     if (_findConversationById(conv.id) == null) {
       _enqueueRealtimeConversation(conv, moveToTop: true);
     }
@@ -169,6 +165,7 @@ class ConversationCubit extends Cubit<ConversationState> {
     );
     if (conv.status != existing.status) {
       _pendingConvUpdates.remove(merged.id);
+      _pendingMoveToTopIds.remove(merged.id);
       _applyConversationBatch({merged.id: merged}, moveToTop: false);
       return;
     }
@@ -189,21 +186,30 @@ class ConversationCubit extends Cubit<ConversationState> {
       return c;
     }).toList();
     if (_pendingConvUpdates.containsKey(convId)) {
-      _pendingConvUpdates[convId] = _pendingConvUpdates[convId]!.copyWith(unreadCount: 0);
+      _pendingConvUpdates[convId] = _pendingConvUpdates[convId]!.copyWith(
+        unreadCount: 0,
+      );
     }
     emit(state.copyWith(conversations: updated));
   }
 
-  void _handleMessageCreated(int convId, Message? message, Map<String, dynamic> rawPayload) {
+  void _handleMessageCreated(
+    int convId,
+    Message? message,
+    Map<String, dynamic> rawPayload,
+  ) {
     final existing = _findConversationById(convId);
     if (existing != null) {
-      final isIncoming = rawPayload['message_type'] == 0 ||
+      final isIncoming =
+          rawPayload['message_type'] == 0 ||
           rawPayload['message_type']?.toString().toLowerCase() == 'incoming';
-      final isPublicReply = message != null &&
+      final isPublicReply =
+          message != null &&
           !message.isPrivateNote &&
           !message.isActivity &&
           (message.isOutgoing || message.isTemplate);
-      final isPublicMsg = message != null && !message.isPrivateNote && !message.isActivity;
+      final isPublicMsg =
+          message != null && !message.isPrivateNote && !message.isActivity;
       final updated = existing.copyWith(
         lastMessage: message ?? existing.lastMessage,
         lastPublicMessage: isPublicMsg ? message : existing.lastPublicMessage,
@@ -214,12 +220,24 @@ class ConversationCubit extends Cubit<ConversationState> {
       _enqueueRealtimeConversation(updated, moveToTop: true);
     } else if (rawPayload['conversation'] is Map) {
       try {
-        final newConv = Conversation.fromJson(Map<String, dynamic>.from(rawPayload['conversation']));
-        if (!_realtimeHandler.isEventForCurrentAccount(rawPayload, newConv.accountId)) return;
-        if (newConv.id > 0 && ConversationFilterHelper.matchesStatusFilter(newConv, state.status)) {
+        final newConv = Conversation.fromJson(
+          Map<String, dynamic>.from(rawPayload['conversation']),
+        );
+        if (!_realtimeHandler.isEventForCurrentAccount(
+          rawPayload,
+          newConv.accountId,
+        ))
+          return;
+        if (newConv.id > 0 &&
+            ConversationFilterHelper.matchesStatusFilter(
+              newConv,
+              state.status,
+            )) {
           if (_findConversationById(newConv.id) == null) {
             _enqueueRealtimeConversation(
-              message != null ? newConv.copyWith(lastMessage: message) : newConv,
+              message != null
+                  ? newConv.copyWith(lastMessage: message)
+                  : newConv,
               moveToTop: true,
             );
           }
@@ -293,10 +311,12 @@ class ConversationCubit extends Cubit<ConversationState> {
       for (final c in freshPage1) {
         mergedMap[c.id] = c;
       }
-      emit(state.copyWith(
-        conversations: mergedMap.values.toList(),
-        errorMessage: null,
-      ));
+      emit(
+        state.copyWith(
+          conversations: mergedMap.values.toList(),
+          errorMessage: null,
+        ),
+      );
     });
   }
 
@@ -325,13 +345,15 @@ class ConversationCubit extends Cubit<ConversationState> {
     );
     if (isClosed) return;
 
-    emit(state.copyWith(
-      inboxes: inboxes,
-      labels: labels,
-      teams: teams,
-      agents: agentsRes.getOrElse(() => []),
-      lifecycleStages: stages,
-    ));
+    emit(
+      state.copyWith(
+        inboxes: inboxes,
+        labels: labels,
+        teams: teams,
+        agents: agentsRes.getOrElse(() => []),
+        lifecycleStages: stages,
+      ),
+    );
   }
 
   Future<void> loadFilterOptions() async {
@@ -348,13 +370,19 @@ class ConversationCubit extends Cubit<ConversationState> {
         },
         (options) {
           if (!isClosed) {
-            emit(state.copyWith(
-              filterOptions: options,
-              isLoadingFilters: false,
-              inboxes: options.inboxes.isNotEmpty ? options.inboxes : state.inboxes,
-              teams: options.teams.isNotEmpty ? options.teams : state.teams,
-              agents: options.agents.isNotEmpty ? options.agents : state.agents,
-            ));
+            emit(
+              state.copyWith(
+                filterOptions: options,
+                isLoadingFilters: false,
+                inboxes: options.inboxes.isNotEmpty
+                    ? options.inboxes
+                    : state.inboxes,
+                teams: options.teams.isNotEmpty ? options.teams : state.teams,
+                agents: options.agents.isNotEmpty
+                    ? options.agents
+                    : state.agents,
+              ),
+            );
           }
         },
       );
@@ -365,7 +393,10 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   Future<void> loadConversations({bool refresh = true}) async {
     if (isClosed) return;
-    final hasActiveFilter = state.selectedInboxId != null ||
+    final requestGeneration = _conversationRequests.begin();
+    final requestState = state;
+    final hasActiveFilter =
+        state.selectedInboxId != null ||
         state.selectedTeamId != null ||
         state.selectedLabel != null ||
         state.selectedLifecycleStageId != null ||
@@ -378,20 +409,36 @@ class ConversationCubit extends Cubit<ConversationState> {
 
     final hasExistingData = state.conversations.isNotEmpty;
     if (!hasExistingData && !hasActiveFilter) {
-      final activeAcc = _realtimeHandler.activeAccountId ?? _storage.activeAccountId;
-      if (activeAcc != null && activeAcc > 0 && repo is ConversationRepository) {
+      final activeAcc =
+          _realtimeHandler.activeAccountId ?? _storage.activeAccountId;
+      if (activeAcc != null &&
+          activeAcc > 0 &&
+          repo is ConversationRepository) {
         try {
-          final cached = await (repo as ConversationRepository).getCachedConversations(activeAcc);
-          if (cached.isNotEmpty && state.conversations.isEmpty && !isClosed) {
+          final cached = await (repo as ConversationRepository)
+              .getCachedConversations(activeAcc);
+          if (_conversationRequests.isCurrent(requestGeneration) &&
+              cached.isNotEmpty &&
+              state.conversations.isEmpty &&
+              !isClosed) {
             emit(state.copyWith(conversations: cached, isLoading: false));
           }
         } catch (_) {}
       }
     }
+    if (isClosed || !_conversationRequests.isCurrent(requestGeneration)) return;
 
     final hasDataNow = state.conversations.isNotEmpty;
     if (refresh && !hasDataNow) {
-      emit(state.copyWith(conversations: [], isLoading: true, page: 1, hasMore: true, errorMessage: null));
+      emit(
+        state.copyWith(
+          conversations: [],
+          isLoading: true,
+          page: 1,
+          hasMore: true,
+          errorMessage: null,
+        ),
+      );
     } else {
       emit(state.copyWith(isLoading: true));
     }
@@ -403,38 +450,44 @@ class ConversationCubit extends Cubit<ConversationState> {
       'load_conversations',
       () async {
         final result = await repo.getConversations(
-          status: state.status,
-          assigneeType: state.assigneeType,
-          inboxId: state.selectedInboxId,
-          teamId: state.selectedTeamId,
-          label: state.selectedLabel,
-          assigneeId: state.selectedAssigneeId,
-          assigneeAgentBotId: state.selectedAssigneeAgentBotId,
-          lifecycleStageId: state.selectedLifecycleStageId,
-          sortBy: state.apiSortBy,
-          unrepliedOnly: state.unrepliedOnly,
+          status: requestState.status,
+          assigneeType: requestState.assigneeType,
+          inboxId: requestState.selectedInboxId,
+          teamId: requestState.selectedTeamId,
+          label: requestState.selectedLabel,
+          assigneeId: requestState.selectedAssigneeId,
+          assigneeAgentBotId: requestState.selectedAssigneeAgentBotId,
+          lifecycleStageId: requestState.selectedLifecycleStageId,
+          sortBy: requestState.apiSortBy,
+          unrepliedOnly: requestState.unrepliedOnly,
           page: 1,
         );
         fetchStopwatch.stop();
         final serverDurationMs = fetchStopwatch.elapsedMilliseconds;
 
-        if (isClosed) return;
+        if (isClosed || !_conversationRequests.isCurrent(requestGeneration))
+          return;
 
         result.fold(
           (failure) {
-            if (!isClosed) emit(state.copyWith(isLoading: false, errorMessage: failure.message));
+            if (!isClosed)
+              emit(
+                state.copyWith(isLoading: false, errorMessage: failure.message),
+              );
           },
           (list) {
             if (!isClosed) {
               renderStopwatch.reset();
               renderStopwatch.start();
-              emit(state.copyWith(
-                conversations: list,
-                isLoading: false,
-                errorMessage: null,
-                page: 1,
-                hasMore: list.isNotEmpty,
-              ));
+              emit(
+                state.copyWith(
+                  conversations: list,
+                  isLoading: false,
+                  errorMessage: null,
+                  page: 1,
+                  hasMore: list.isNotEmpty,
+                ),
+              );
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (renderStopwatch.isRunning) {
                   renderStopwatch.stop();
@@ -457,8 +510,8 @@ class ConversationCubit extends Cubit<ConversationState> {
         );
       },
       attributes: {
-        'status': state.status,
-        'assignee_type': state.assigneeType,
+        'status': requestState.status,
+        'assignee_type': requestState.assigneeType,
         'refresh': refresh.toString(),
       },
       onResult: (trace, _) {
@@ -477,58 +530,69 @@ class ConversationCubit extends Cubit<ConversationState> {
   }
 
   Future<void> loadMoreConversations() async {
-    if (!state.hasMore || state.isLoadingMore || state.isLoading || isClosed) return;
+    if (!state.hasMore || state.isLoadingMore || state.isLoading || isClosed)
+      return;
 
+    final requestGeneration = _conversationRequests.begin();
+    final requestState = state;
     emit(state.copyWith(isLoadingMore: true));
-    final nextPage = state.page + 1;
+    final nextPage = requestState.page + 1;
 
     await PerformanceService.traceAsync(
       'load_more_conversations',
       () async {
         final result = await repo.getConversations(
-          status: state.status,
-          assigneeType: state.assigneeType,
-          inboxId: state.selectedInboxId,
-          teamId: state.selectedTeamId,
-          label: state.selectedLabel,
-          assigneeId: state.selectedAssigneeId,
-          assigneeAgentBotId: state.selectedAssigneeAgentBotId,
-          lifecycleStageId: state.selectedLifecycleStageId,
-          sortBy: state.apiSortBy,
-          unrepliedOnly: state.unrepliedOnly,
+          status: requestState.status,
+          assigneeType: requestState.assigneeType,
+          inboxId: requestState.selectedInboxId,
+          teamId: requestState.selectedTeamId,
+          label: requestState.selectedLabel,
+          assigneeId: requestState.selectedAssigneeId,
+          assigneeAgentBotId: requestState.selectedAssigneeAgentBotId,
+          lifecycleStageId: requestState.selectedLifecycleStageId,
+          sortBy: requestState.apiSortBy,
+          unrepliedOnly: requestState.unrepliedOnly,
           page: nextPage,
         );
 
-        if (isClosed) return;
+        if (isClosed || !_conversationRequests.isCurrent(requestGeneration))
+          return;
 
-        result.fold(
-          (failure) => emit(state.copyWith(isLoadingMore: false)),
-          (list) {
-            if (list.isEmpty) {
-              emit(state.copyWith(isLoadingMore: false, hasMore: false));
-              return;
-            }
+        result.fold((failure) => emit(state.copyWith(isLoadingMore: false)), (
+          list,
+        ) {
+          if (list.isEmpty) {
+            emit(state.copyWith(isLoadingMore: false, hasMore: false));
+            return;
+          }
 
-            final existingIds = state.conversations.map((c) => c.id).toSet();
-            final newItems = list.where((c) => !existingIds.contains(c.id)).toList();
+          final existingIds = state.conversations.map((c) => c.id).toSet();
+          final newItems = list
+              .where((c) => !existingIds.contains(c.id))
+              .toList();
 
-            if (newItems.isEmpty) {
-              emit(state.copyWith(
+          if (newItems.isEmpty) {
+            emit(
+              state.copyWith(
                 isLoadingMore: false,
                 page: nextPage,
                 hasMore: state.unrepliedOnly && list.isNotEmpty,
-              ));
-              return;
-            }
+              ),
+            );
+            return;
+          }
 
-            emit(state.copyWith(
+          emit(
+            state.copyWith(
               conversations: [...state.conversations, ...newItems],
               isLoadingMore: false,
               page: nextPage,
-              hasMore: state.unrepliedOnly ? list.isNotEmpty : list.length >= 15,
-            ));
-          },
-        );
+              hasMore: state.unrepliedOnly
+                  ? list.isNotEmpty
+                  : list.length >= 15,
+            ),
+          );
+        });
       },
       attributes: {'page': nextPage.toString()},
       onResult: (trace, _) {
@@ -540,6 +604,7 @@ class ConversationCubit extends Cubit<ConversationState> {
   // --- Workspace & Cache Lifecycle ---
 
   void reset() {
+    _conversationRequests.invalidate();
     repo.clearCache();
     emit(const ConversationState());
   }
@@ -548,7 +613,8 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   Future<void> onWorkspaceSwitched(int newAccountId) async {
     if (_switchingAccountId == newAccountId) return;
-    if (_realtimeHandler.activeAccountId == newAccountId && state.conversations.isNotEmpty) {
+    if (_realtimeHandler.activeAccountId == newAccountId &&
+        state.conversations.isNotEmpty) {
       return;
     }
     _switchingAccountId = newAccountId;
@@ -557,28 +623,30 @@ class ConversationCubit extends Cubit<ConversationState> {
         _realtimeHandler.activeAccountId = newAccountId;
         repo.clearCache();
 
-        emit(state.copyWith(
-          conversations: const [],
-          inboxes: const [],
-          labels: const [],
-          teams: const [],
-          agents: const [],
-          lifecycleStages: const [],
-          page: 1,
-          hasMore: true,
-          isLoading: true,
-          isLoadingFilters: true,
-          errorMessage: null,
-          status: 'all',
-          assigneeType: 'all',
-          clearInbox: true,
-          clearTeam: true,
-          clearLabel: true,
-          clearStage: true,
-          clearAssignee: true,
-          clearAgentBot: true,
-          filterOptions: const ConversationFilterOptions(),
-        ));
+        emit(
+          state.copyWith(
+            conversations: const [],
+            inboxes: const [],
+            labels: const [],
+            teams: const [],
+            agents: const [],
+            lifecycleStages: const [],
+            page: 1,
+            hasMore: true,
+            isLoading: true,
+            isLoadingFilters: true,
+            errorMessage: null,
+            status: 'all',
+            assigneeType: 'all',
+            clearInbox: true,
+            clearTeam: true,
+            clearLabel: true,
+            clearStage: true,
+            clearAssignee: true,
+            clearAgentBot: true,
+            filterOptions: const ConversationFilterOptions(),
+          ),
+        );
 
         await Future.wait([
           loadAuxiliaryData(),
@@ -601,21 +669,23 @@ class ConversationCubit extends Cubit<ConversationState> {
     String? label,
     int? stageId,
   }) {
-    emit(state.copyWith(
-      assigneeType: assigneeType,
-      selectedInboxId: inboxId,
-      clearInbox: inboxId == null,
-      selectedLabel: label,
-      clearLabel: label == null,
-      selectedLifecycleStageId: stageId,
-      clearStage: stageId == null,
-      clearAssignee: true,
-      clearAgentBot: true,
-      conversations: const [],
-      isLoading: true,
-      page: 1,
-      hasMore: true,
-    ));
+    emit(
+      state.copyWith(
+        assigneeType: assigneeType,
+        selectedInboxId: inboxId,
+        clearInbox: inboxId == null,
+        selectedLabel: label,
+        clearLabel: label == null,
+        selectedLifecycleStageId: stageId,
+        clearStage: stageId == null,
+        clearAssignee: true,
+        clearAgentBot: true,
+        conversations: const [],
+        isLoading: true,
+        page: 1,
+        hasMore: true,
+      ),
+    );
     loadConversations(refresh: true);
   }
 
@@ -628,148 +698,171 @@ class ConversationCubit extends Cubit<ConversationState> {
   void setSortBy(String sortBy) {
     final normalized = sortBy == 'oldest' ? 'oldest' : 'newest';
     if (state.sortBy == normalized) return;
-    emit(state.copyWith(
-      sortBy: normalized,
-      conversations: const [],
-      isLoading: true,
-      page: 1,
-      hasMore: true,
-    ));
+    emit(
+      state.copyWith(
+        sortBy: normalized,
+        conversations: const [],
+        isLoading: true,
+        page: 1,
+        hasMore: true,
+      ),
+    );
     loadConversations(refresh: true);
   }
 
   void setUnrepliedOnly(bool unrepliedOnly) {
     if (state.unrepliedOnly == unrepliedOnly) return;
-    emit(state.copyWith(
-      unrepliedOnly: unrepliedOnly,
-      conversations: const [],
-      isLoading: true,
-      page: 1,
-      hasMore: true,
-    ));
+    emit(
+      state.copyWith(
+        unrepliedOnly: unrepliedOnly,
+        conversations: const [],
+        isLoading: true,
+        page: 1,
+        hasMore: true,
+      ),
+    );
     loadConversations(refresh: true);
   }
 
   void setAssigneeType(String type) {
-    if (state.assigneeType == type && state.selectedAssigneeId == null && state.selectedAssigneeAgentBotId == null) return;
-    emit(state.copyWith(
-      assigneeType: type,
-      clearAssignee: true,
-      clearAgentBot: true,
-      isLoading: true,
-      page: 1,
-    ));
+    if (state.assigneeType == type &&
+        state.selectedAssigneeId == null &&
+        state.selectedAssigneeAgentBotId == null)
+      return;
+    emit(
+      state.copyWith(
+        assigneeType: type,
+        clearAssignee: true,
+        clearAgentBot: true,
+        isLoading: true,
+        page: 1,
+      ),
+    );
     loadConversations();
   }
 
   void setAssigneeFilter(int? agentId) {
     if (state.selectedAssigneeId == agentId) return;
-    emit(state.copyWith(
-      selectedAssigneeId: agentId,
-      clearAssignee: agentId == null,
-      clearAgentBot: true,
-      clearInbox: true,
-      clearTeam: true,
-      assigneeType: 'all',
-      isLoading: true,
-      page: 1,
-    ));
+    emit(
+      state.copyWith(
+        selectedAssigneeId: agentId,
+        clearAssignee: agentId == null,
+        clearAgentBot: true,
+        clearInbox: true,
+        clearTeam: true,
+        assigneeType: 'all',
+        isLoading: true,
+        page: 1,
+      ),
+    );
     loadConversations();
   }
 
   void setAiAgentFilter(int? agentBotId) {
     if (state.selectedAssigneeAgentBotId == agentBotId) return;
-    emit(state.copyWith(
-      selectedAssigneeAgentBotId: agentBotId,
-      clearAgentBot: agentBotId == null,
-      clearAssignee: true,
-      clearInbox: true,
-      clearTeam: true,
-      assigneeType: 'all',
-      isLoading: true,
-      page: 1,
-    ));
+    emit(
+      state.copyWith(
+        selectedAssigneeAgentBotId: agentBotId,
+        clearAgentBot: agentBotId == null,
+        clearAssignee: true,
+        clearInbox: true,
+        clearTeam: true,
+        assigneeType: 'all',
+        isLoading: true,
+        page: 1,
+      ),
+    );
     loadConversations();
   }
 
   void setInboxFilter(int? inboxId) {
     if (state.selectedInboxId == inboxId) return;
-    emit(state.copyWith(
-      selectedInboxId: inboxId,
-      clearInbox: inboxId == null,
-      clearAssignee: true,
-      clearAgentBot: true,
-      clearTeam: true,
-      assigneeType: 'all',
-      isLoading: true,
-      page: 1,
-    ));
+    emit(
+      state.copyWith(
+        selectedInboxId: inboxId,
+        clearInbox: inboxId == null,
+        clearAssignee: true,
+        clearAgentBot: true,
+        clearTeam: true,
+        assigneeType: 'all',
+        isLoading: true,
+        page: 1,
+      ),
+    );
     loadConversations();
   }
 
   void setTeamFilter(int? teamId) {
     if (state.selectedTeamId == teamId) return;
-    emit(state.copyWith(
-      selectedTeamId: teamId,
-      clearTeam: teamId == null,
-      clearAssignee: true,
-      clearAgentBot: true,
-      clearInbox: true,
-      assigneeType: 'all',
-      page: 1,
-    ));
+    emit(
+      state.copyWith(
+        selectedTeamId: teamId,
+        clearTeam: teamId == null,
+        clearAssignee: true,
+        clearAgentBot: true,
+        clearInbox: true,
+        assigneeType: 'all',
+        page: 1,
+      ),
+    );
     loadConversations();
   }
 
   void clearAllFilters() {
-    emit(state.copyWith(
-      clearInbox: true,
-      clearTeam: true,
-      clearLabel: true,
-      clearStage: true,
-      clearAssignee: true,
-      clearAgentBot: true,
-      assigneeType: 'all',
-      page: 1,
-    ));
+    emit(
+      state.copyWith(
+        clearInbox: true,
+        clearTeam: true,
+        clearLabel: true,
+        clearStage: true,
+        clearAssignee: true,
+        clearAgentBot: true,
+        assigneeType: 'all',
+        page: 1,
+      ),
+    );
     loadConversations();
   }
 
   void setLabelFilter(String? label) {
     if (state.selectedLabel == label) return;
-    emit(state.copyWith(
-      selectedLabel: label,
-      clearLabel: label == null,
-      assigneeType: 'all',
-      clearInbox: true,
-      clearTeam: true,
-      clearStage: true,
-      clearAssignee: true,
-      clearAgentBot: true,
-      conversations: const [],
-      isLoading: true,
-      page: 1,
-      hasMore: true,
-    ));
+    emit(
+      state.copyWith(
+        selectedLabel: label,
+        clearLabel: label == null,
+        assigneeType: 'all',
+        clearInbox: true,
+        clearTeam: true,
+        clearStage: true,
+        clearAssignee: true,
+        clearAgentBot: true,
+        conversations: const [],
+        isLoading: true,
+        page: 1,
+        hasMore: true,
+      ),
+    );
     loadConversations(refresh: true);
   }
 
   void setLifecycleStageFilter(int? stageId) {
     if (state.selectedLifecycleStageId == stageId) return;
-    emit(state.copyWith(
-      selectedLifecycleStageId: stageId,
-      clearStage: stageId == null,
-      assigneeType: 'all',
-      clearInbox: true,
-      clearTeam: true,
-      clearLabel: true,
-      clearAssignee: true,
-      clearAgentBot: true,
-      conversations: const [],
-      isLoading: true,
-      page: 1,
-      hasMore: true,
-    ));
+    emit(
+      state.copyWith(
+        selectedLifecycleStageId: stageId,
+        clearStage: stageId == null,
+        assigneeType: 'all',
+        clearInbox: true,
+        clearTeam: true,
+        clearLabel: true,
+        clearAssignee: true,
+        clearAgentBot: true,
+        conversations: const [],
+        isLoading: true,
+        page: 1,
+        hasMore: true,
+      ),
+    );
     loadConversations(refresh: true);
   }
 
@@ -784,37 +877,45 @@ class ConversationCubit extends Cubit<ConversationState> {
 
   // --- Conversation Actions ---
 
-  Future<Either<Failure, void>> togglePinConversation(int conversationId) async {
+  Future<Either<Failure, void>> togglePinConversation(
+    int conversationId,
+  ) async {
     final index = state.conversations.indexWhere((c) => c.id == conversationId);
     if (index == -1) return const Right(null);
     final isCurrentlyPinned = state.conversations[index].isPinned;
 
     final updatedList = List<Conversation>.from(state.conversations);
-    updatedList[index] = updatedList[index].copyWith(isPinned: !isCurrentlyPinned);
+    updatedList[index] = updatedList[index].copyWith(
+      isPinned: !isCurrentlyPinned,
+    );
     emit(state.copyWith(conversations: updatedList));
 
     final res = isCurrentlyPinned
         ? await repo.unpinConversation(conversationId)
         : await repo.pinConversation(conversationId);
 
-    res.fold(
-      (failure) {
-        final rollbackList = List<Conversation>.from(state.conversations);
-        final rIndex = rollbackList.indexWhere((c) => c.id == conversationId);
-        if (rIndex != -1) {
-          rollbackList[rIndex] = rollbackList[rIndex].copyWith(isPinned: isCurrentlyPinned);
-          emit(state.copyWith(conversations: rollbackList));
-        }
-      },
-      (_) {},
-    );
+    res.fold((failure) {
+      final rollbackList = List<Conversation>.from(state.conversations);
+      final rIndex = rollbackList.indexWhere((c) => c.id == conversationId);
+      if (rIndex != -1) {
+        rollbackList[rIndex] = rollbackList[rIndex].copyWith(
+          isPinned: isCurrentlyPinned,
+        );
+        emit(state.copyWith(conversations: rollbackList));
+      }
+    }, (_) {});
     return res;
   }
 
-  void updateContactLifecycleStage(int contactId, String stageName, {int? conversationId}) {
+  void updateContactLifecycleStage(
+    int contactId,
+    String stageName, {
+    int? conversationId,
+  }) {
     final parsedStage = LifecycleStage.fromString(stageName);
     final updatedList = state.conversations.map((c) {
-      if (c.contact.id == contactId || (conversationId != null && c.id == conversationId)) {
+      if (c.contact.id == contactId ||
+          (conversationId != null && c.id == conversationId)) {
         final updatedContact = c.contact.copyWith(
           lifecycleStage: parsedStage,
           customAttributes: {
@@ -839,7 +940,10 @@ class ConversationCubit extends Cubit<ConversationState> {
     emit(state.copyWith(conversations: updatedList));
   }
 
-  Future<Either<Failure, void>> toggleConversationStatus(int conversationId, String status) async {
+  Future<Either<Failure, void>> toggleConversationStatus(
+    int conversationId,
+    String status,
+  ) async {
     final res = await repo.toggleStatus(conversationId, status);
     res.fold((_) {}, (_) {
       loadConversations();
@@ -857,7 +961,9 @@ class ConversationCubit extends Cubit<ConversationState> {
     loadConversations();
   }
 
-  Future<Either<Failure, List<Conversation>>> searchConversations(String query) async {
+  Future<Either<Failure, List<Conversation>>> searchConversations(
+    String query,
+  ) async {
     return await repo.searchConversations(query);
   }
 
@@ -865,7 +971,9 @@ class ConversationCubit extends Cubit<ConversationState> {
     return await repo.getConversation(id);
   }
 
-  Future<Either<Failure, List<Map<String, dynamic>>>> getPhoneDestinations({String? phoneNumber}) async {
+  Future<Either<Failure, List<Map<String, dynamic>>>> getPhoneDestinations({
+    String? phoneNumber,
+  }) async {
     return await repo.getPhoneDestinations(phoneNumber: phoneNumber);
   }
 
@@ -891,6 +999,7 @@ class ConversationCubit extends Cubit<ConversationState> {
   Future<void> close() {
     _batchFlushTimer?.cancel();
     _pendingConvUpdates.clear();
+    _pendingMoveToTopIds.clear();
     _realtimeHandler.dispose();
     return super.close();
   }

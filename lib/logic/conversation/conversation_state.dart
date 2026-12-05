@@ -95,12 +95,22 @@ class ConversationState extends Equatable {
       errorMessage: errorMessage,
       status: status ?? this.status,
       assigneeType: assigneeType ?? this.assigneeType,
-      selectedInboxId: clearInbox ? null : (selectedInboxId ?? this.selectedInboxId),
-      selectedTeamId: clearTeam ? null : (selectedTeamId ?? this.selectedTeamId),
+      selectedInboxId: clearInbox
+          ? null
+          : (selectedInboxId ?? this.selectedInboxId),
+      selectedTeamId: clearTeam
+          ? null
+          : (selectedTeamId ?? this.selectedTeamId),
       selectedLabel: clearLabel ? null : (selectedLabel ?? this.selectedLabel),
-      selectedLifecycleStageId: clearStage ? null : (selectedLifecycleStageId ?? this.selectedLifecycleStageId),
-      selectedAssigneeId: clearAssignee ? null : (selectedAssigneeId ?? this.selectedAssigneeId),
-      selectedAssigneeAgentBotId: clearAgentBot ? null : (selectedAssigneeAgentBotId ?? this.selectedAssigneeAgentBotId),
+      selectedLifecycleStageId: clearStage
+          ? null
+          : (selectedLifecycleStageId ?? this.selectedLifecycleStageId),
+      selectedAssigneeId: clearAssignee
+          ? null
+          : (selectedAssigneeId ?? this.selectedAssigneeId),
+      selectedAssigneeAgentBotId: clearAgentBot
+          ? null
+          : (selectedAssigneeAgentBotId ?? this.selectedAssigneeAgentBotId),
       filterOptions: filterOptions ?? this.filterOptions,
       isLoadingFilters: isLoadingFilters ?? this.isLoadingFilters,
       inboxes: inboxes ?? this.inboxes,
@@ -118,28 +128,41 @@ class ConversationState extends Equatable {
 
   @override
   List<Object?> get props => [
-        conversations,
-        isLoading,
-        errorMessage,
-        status,
-        assigneeType,
-        selectedInboxId,
-        selectedTeamId,
-        selectedLabel,
-        selectedLifecycleStageId,
-        selectedAssigneeId,
-        selectedAssigneeAgentBotId,
-        filterOptions,
-        isLoadingFilters,
-        inboxes,
-        labels,
-        teams,
-        agents,
-        lifecycleStages,
-        page,
-        isLoadingMore,
-        hasMore,
-        sortBy,
-        unrepliedOnly,
-      ];
+    _ConversationListIdentity(conversations),
+    isLoading,
+    errorMessage,
+    status,
+    assigneeType,
+    selectedInboxId,
+    selectedTeamId,
+    selectedLabel,
+    selectedLifecycleStageId,
+    selectedAssigneeId,
+    selectedAssigneeAgentBotId,
+    filterOptions,
+    isLoadingFilters,
+    inboxes,
+    labels,
+    teams,
+    agents,
+    lifecycleStages,
+    page,
+    isLoadingMore,
+    hasMore,
+    sortBy,
+    unrepliedOnly,
+  ];
+}
+
+class _ConversationListIdentity {
+  const _ConversationListIdentity(this.value);
+
+  final List<Conversation> value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ConversationListIdentity && identical(value, other.value);
+
+  @override
+  int get hashCode => identityHashCode(value);
 }

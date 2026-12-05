@@ -7,6 +7,7 @@ import 'package:dartz/dartz.dart';
 
 import 'package:message_pro/core/error/failures.dart';
 import 'package:message_pro/core/network/websocket_client.dart';
+import 'package:message_pro/core/network/api_client.dart';
 import 'package:message_pro/core/services/push_notification_service.dart';
 import 'package:message_pro/core/storage/secure_storage_service.dart';
 import 'package:message_pro/data/models/contact.dart';
@@ -14,12 +15,14 @@ import 'package:message_pro/data/models/conversation.dart';
 import 'package:message_pro/data/models/conversation_filter_options.dart';
 import 'package:message_pro/data/models/message.dart';
 import 'package:message_pro/data/models/message_template.dart';
+import 'package:message_pro/data/models/scheduled_message.dart';
 import 'package:message_pro/data/models/notification_item.dart';
 import 'package:message_pro/data/models/notification_settings.dart';
 import 'package:message_pro/data/models/user.dart';
 import 'package:message_pro/data/repositories/auth_repository.dart';
 import 'package:message_pro/data/repositories/conversation_repository.dart';
 import 'package:message_pro/data/repositories/notification_repository.dart';
+import 'package:message_pro/data/repositories/services/scheduled_message_service.dart';
 import 'package:message_pro/logic/auth/auth_cubit.dart';
 import 'package:message_pro/logic/auth/auth_state.dart';
 import 'package:message_pro/logic/chat/chat_cubit.dart';
@@ -65,6 +68,8 @@ class FakeConversationRepository implements IConversationRepository {
     int? assigneeAgentBotId,
     int? lifecycleStageId,
     int page = 1,
+    String sortBy = 'last_activity_at_desc',
+    bool unrepliedOnly = false,
   }) async {
     getConversationsCallCount++;
     return Right(conversations);
@@ -333,13 +338,22 @@ class FakeNotificationRepository implements INotificationRepository {
   }
 
   @override
-  Future<Either<Failure, void>> registerPushToken(String token, {String deviceName = 'android'}) async {
+  Future<Either<Failure, void>> registerPushToken(String token, {String deviceName = 'android', int? accountId}) async {
     lastRegisteredToken = token;
     return const Right(null);
   }
 
   @override
   Future<Either<Failure, void>> unregisterPushToken(String token) async => const Right(null);
+}
+
+class FakeScheduledMessageService extends ScheduledMessageService {
+  FakeScheduledMessageService() : super(apiClient: ApiClient());
+
+  @override
+  Future<Either<Failure, List<ScheduledMessage>>> getScheduledMessages(
+    int conversationId,
+  ) async => const Right([]);
 }
 
 // Helper factories
@@ -700,7 +714,7 @@ void main() {
       expect(conv.id, 300);
       expect(conv.muted, isFalse);
 
-      final chatCubit = ChatCubit(conversationId: 300, repo: repo, ws: ws);
+      final chatCubit = ChatCubit(conversationId: 300, repo: repo, ws: ws, scheduledService: FakeScheduledMessageService());
 
       // Verify Resolve toggle
       await chatCubit.toggleStatus('resolved');

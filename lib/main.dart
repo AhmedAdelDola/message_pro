@@ -70,6 +70,8 @@ class MessageProApp extends StatefulWidget {
 
 class _MessageProAppState extends State<MessageProApp>
     with WidgetsBindingObserver {
+  bool _startupTraceStopped = false;
+
   @override
   void initState() {
     super.initState();
@@ -84,16 +86,20 @@ class _MessageProAppState extends State<MessageProApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && sl.isRegistered<ActionCableClient>()) {
+    if (state == AppLifecycleState.resumed &&
+        sl.isRegistered<ActionCableClient>()) {
       sl<ActionCableClient>().ensureConnected();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      PerformanceService.stopTrace('app_startup');
-    });
+    if (!_startupTraceStopped) {
+      _startupTraceStopped = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        PerformanceService.stopTrace('app_startup');
+      });
+    }
     return MultiBlocProvider(
       providers: [
         BlocProvider<SettingsCubit>(create: (_) => sl<SettingsCubit>()),
@@ -102,7 +108,9 @@ class _MessageProAppState extends State<MessageProApp>
         BlocProvider<NotificationCubit>(create: (_) => sl<NotificationCubit>()),
         BlocProvider<CallsCubit>(create: (_) => sl<CallsCubit>()),
         BlocProvider<ShorebirdCubit>(create: (_) => sl<ShorebirdCubit>()),
-        BlocProvider<ContactsCubit>(create: (_) => sl<ContactsCubit>()..fetchContacts()),
+        BlocProvider<ContactsCubit>(
+          create: (_) => sl<ContactsCubit>()..fetchContacts(),
+        ),
       ],
       child: ScreenUtilInit(
         designSize: const Size(390, 844),

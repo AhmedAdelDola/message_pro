@@ -34,6 +34,10 @@ class ConversationOperationsService implements IConversationOperations {
       'server_fetch_conversations',
       () async {
         try {
+          // Bind this request to the workspace that started it. Reading the
+          // active account after HTTP completes can attribute stale results to
+          // a workspace selected while the request was in flight.
+          final activeAccId = await _storage.getActiveAccountId();
           final params = <String, dynamic>{
             'status': status,
             'page': page,
@@ -74,8 +78,6 @@ class ConversationOperationsService implements IConversationOperations {
           } else if (data is List) {
             list = data;
           }
-
-          final activeAccId = await _storage.getActiveAccountId();
 
           if (page == 1 &&
               sortBy == 'last_activity_at_desc' &&
@@ -124,11 +126,12 @@ class ConversationOperationsService implements IConversationOperations {
     );
   }
 
-  List<Conversation> _parseConversationList(dynamic data, {String tag = 'Conversations'}) {
+  List<Conversation> _parseConversationList(
+    dynamic data, {
+    String tag = 'Conversations',
+  }) {
     List list = [];
-    if (data is Map &&
-        data['data'] is Map &&
-        data['data']['payload'] is List) {
+    if (data is Map && data['data'] is Map && data['data']['payload'] is List) {
       list = data['data']['payload'];
     } else if (data is Map &&
         data['data'] is Map &&
@@ -647,7 +650,9 @@ class ConversationOperationsService implements IConversationOperations {
       if (data is List) {
         for (final item in data) {
           if (item is Map) {
-            list.add(WorkflowShortcut.fromJson(Map<String, dynamic>.from(item)));
+            list.add(
+              WorkflowShortcut.fromJson(Map<String, dynamic>.from(item)),
+            );
           }
         }
       }

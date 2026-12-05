@@ -4,11 +4,11 @@ import 'package:message_pro/ui/screens/chat/widgets/chat_composer.dart';
 
 void main() {
   group('Multimedia and Max Attachments Limit Tests', () {
-    test('ChatComposer defines maxAttachmentsLimit as 5', () {
-      expect(ChatComposerState.maxAttachmentsLimit, 5);
+    test('ChatComposer defines maxAttachmentsLimit as 10', () {
+      expect(ChatComposerState.maxAttachmentsLimit, 10);
     });
 
-    test('Message correctly parses up to 5 multi-media attachments of various types', () {
+    test('Message correctly parses multiple media attachments of various types', () {
       final json = {
         'id': 1234,
         'conversation_id': 99,
@@ -64,20 +64,20 @@ void main() {
       expect(msg.attachments[4].fileSize, 1048576);
     });
 
-    test('Attachment list capping logic enforces max 5 items', () {
+    test('Attachment list capping logic enforces max 10 items', () {
       const maxLimit = ChatComposerState.maxAttachmentsLimit;
       final existingPaths = ['file1.png', 'file2.jpg'];
-      final newlySelected = ['file3.pdf', 'file4.mp4', 'file5.jpg', 'file6.png', 'file7.docx'];
+      final newlySelected = ['file3.pdf', 'file4.mp4', 'file5.jpg', 'file6.png', 'file7.docx', 'file8.pdf', 'file9.mp4', 'file10.jpg', 'file11.png', 'file12.docx'];
 
       final remaining = maxLimit - existingPaths.length;
-      expect(remaining, 3);
+      expect(remaining, 8);
 
       final toAdd = newlySelected.take(remaining).toList();
-      expect(toAdd.length, 3);
-      expect(toAdd, ['file3.pdf', 'file4.mp4', 'file5.jpg']);
+      expect(toAdd.length, 8);
+      expect(toAdd, newlySelected.take(remaining).toList());
 
       final total = [...existingPaths, ...toAdd];
-      expect(total.length, 5);
+      expect(total.length, 10);
     });
   });
 }

@@ -25,6 +25,8 @@ class ChatCubit extends Cubit<ChatState> {
   DateTime? contactLastSeenAt;
   late final ChatRealtimeHandler _realtimeHandler;
   final ScheduledMessageService _scheduledService;
+  final Set<int> _inFlightSendIds = {};
+  final Set<int> _retryingMessageIds = {};
   static int _tempIdCounter = 0;
 
   int _nextTempId() {
@@ -51,19 +53,19 @@ class ChatCubit extends Cubit<ChatState> {
     ScheduledMessageService? scheduledService,
     List<ScheduledMessage> initialScheduledMessages = const [],
     String initialStatus = 'open',
-  })  : _scheduledService = scheduledService ?? ScheduledMessageService(),
-        super(() {
-          final cached = _initCachedMessages(repo, conversationId);
-          return ChatState(
-            conversationId: conversationId,
-            messages: cached,
-            status: initialStatus,
-            scheduledMessages: initialScheduledMessages
-                .where((s) => s.isPending)
-                .toList(),
-            isLoading: cached.isEmpty && conversationId > 0,
-          );
-        }()) {
+  }) : _scheduledService = scheduledService ?? ScheduledMessageService(),
+       super(() {
+         final cached = _initCachedMessages(repo, conversationId);
+         return ChatState(
+           conversationId: conversationId,
+           messages: cached,
+           status: initialStatus,
+           scheduledMessages: initialScheduledMessages
+               .where((s) => s.isPending)
+               .toList(),
+           isLoading: cached.isEmpty && conversationId > 0,
+         );
+       }()) {
     _realtimeHandler = ChatRealtimeHandler(
       ws: ws,
       conversationId: conversationId,
@@ -79,7 +81,8 @@ class ChatCubit extends Cubit<ChatState> {
 
   Future<void> _initAndLoadMessages() async {
     if (state.messages.isEmpty && repo is ConversationRepository) {
-      final diskCached = await (repo as ConversationRepository).getLocalCachedMessages(conversationId);
+      final diskCached = await (repo as ConversationRepository)
+          .getLocalCachedMessages(conversationId);
       if (diskCached.isNotEmpty && state.messages.isEmpty && !isClosed) {
         emit(state.copyWith(messages: diskCached, isLoading: false));
       }
@@ -153,7 +156,9 @@ class ChatCubit extends Cubit<ChatState> {
 
     if (scheduled.isDispatched && scheduled.messageIds.isNotEmpty) {
       final existingIds = state.messages.map((m) => m.id).toSet();
-      final missingAny = scheduled.messageIds.any((id) => !existingIds.contains(id));
+      final missingAny = scheduled.messageIds.any(
+        (id) => !existingIds.contains(id),
+      );
       if (missingAny) {
         loadMessages();
       }
@@ -164,17 +169,14 @@ class ChatCubit extends Cubit<ChatState> {
     if (conversationId <= 0 || isClosed) return;
     final result = await _scheduledService.getScheduledMessages(conversationId);
     if (isClosed) return;
-    result.fold(
-      (_) {},
-      (list) {
-        final pending = list.where((s) => s.isPending).toList()
-          ..sort((a, b) {
-            final cmp = a.scheduledAt.compareTo(b.scheduledAt);
-            return cmp != 0 ? cmp : a.id.compareTo(b.id);
-          });
-        emit(state.copyWith(scheduledMessages: pending));
-      },
-    );
+    result.fold((_) {}, (list) {
+      final pending = list.where((s) => s.isPending).toList()
+        ..sort((a, b) {
+          final cmp = a.scheduledAt.compareTo(b.scheduledAt);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+      emit(state.copyWith(scheduledMessages: pending));
+    });
   }
 
   /// Reconciles pending scheduled records after socket reconnect or app resume.
@@ -184,40 +186,37 @@ class ChatCubit extends Cubit<ChatState> {
     final result = await _scheduledService.getScheduledMessages(conversationId);
     if (isClosed) return;
 
-    await result.fold(
-      (_) async {},
-      (list) async {
-        final pending = list.where((s) => s.isPending).toList()
-          ..sort((a, b) {
-            final cmp = a.scheduledAt.compareTo(b.scheduledAt);
-            return cmp != 0 ? cmp : a.id.compareTo(b.id);
-          });
-        emit(state.copyWith(scheduledMessages: pending));
+    await result.fold((_) async {}, (list) async {
+      final pending = list.where((s) => s.isPending).toList()
+        ..sort((a, b) {
+          final cmp = a.scheduledAt.compareTo(b.scheduledAt);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+      emit(state.copyWith(scheduledMessages: pending));
 
-        final activeIds = pending.map((s) => s.id).toSet();
-        var shouldReloadMessages = false;
-        for (final prevId in previousIds) {
-          if (!activeIds.contains(prevId)) {
-            final single = await _scheduledService.getScheduledMessageById(
-              conversationId,
-              prevId,
-            );
-            if (isClosed) return;
-            single.fold((_) {}, (record) {
-              if (record.isDispatched && record.messageIds.isNotEmpty) {
-                final existingIds = state.messages.map((m) => m.id).toSet();
-                if (record.messageIds.any((id) => !existingIds.contains(id))) {
-                  shouldReloadMessages = true;
-                }
+      final activeIds = pending.map((s) => s.id).toSet();
+      var shouldReloadMessages = false;
+      for (final prevId in previousIds) {
+        if (!activeIds.contains(prevId)) {
+          final single = await _scheduledService.getScheduledMessageById(
+            conversationId,
+            prevId,
+          );
+          if (isClosed) return;
+          single.fold((_) {}, (record) {
+            if (record.isDispatched && record.messageIds.isNotEmpty) {
+              final existingIds = state.messages.map((m) => m.id).toSet();
+              if (record.messageIds.any((id) => !existingIds.contains(id))) {
+                shouldReloadMessages = true;
               }
-            });
-          }
+            }
+          });
         }
-        if (shouldReloadMessages && !isClosed) {
-          await loadMessages();
-        }
-      },
-    );
+      }
+      if (shouldReloadMessages && !isClosed) {
+        await loadMessages();
+      }
+    });
   }
 
   Future<String?> scheduleMessage({
@@ -242,7 +241,9 @@ class ChatCubit extends Cubit<ChatState> {
 
     return result.fold(
       (failure) {
-        emit(state.copyWith(isScheduling: false, scheduleError: failure.message));
+        emit(
+          state.copyWith(isScheduling: false, scheduleError: failure.message),
+        );
         return failure.message;
       },
       (created) {
@@ -268,14 +269,11 @@ class ChatCubit extends Cubit<ChatState> {
     );
     if (isClosed) return null;
 
-    return result.fold(
-      (failure) => failure.message,
-      (updated) {
-        final updatedList = _upsertScheduled(state.scheduledMessages, updated);
-        emit(state.copyWith(scheduledMessages: updatedList));
-        return null;
-      },
-    );
+    return result.fold((failure) => failure.message, (updated) {
+      final updatedList = _upsertScheduled(state.scheduledMessages, updated);
+      emit(state.copyWith(scheduledMessages: updatedList));
+      return null;
+    });
   }
 
   Future<String?> cancelScheduledMessage(int scheduledId) async {
@@ -286,14 +284,11 @@ class ChatCubit extends Cubit<ChatState> {
     );
     if (isClosed) return null;
 
-    return result.fold(
-      (failure) => failure.message,
-      (cancelled) {
-        final updatedList = _upsertScheduled(state.scheduledMessages, cancelled);
-        emit(state.copyWith(scheduledMessages: updatedList));
-        return null;
-      },
-    );
+    return result.fold((failure) => failure.message, (cancelled) {
+      final updatedList = _upsertScheduled(state.scheduledMessages, cancelled);
+      emit(state.copyWith(scheduledMessages: updatedList));
+      return null;
+    });
   }
 
   void _handleRealtimeMessageCreated(
@@ -311,14 +306,6 @@ class ChatCubit extends Cubit<ChatState> {
     final optimisticIndex = currentMessages.indexWhere((m) {
       if (m.id >= 0) return false;
       if (echoId != null && m.id.toString() == echoId.toString()) return true;
-      final optimisticText = m.content?.trim() ?? '';
-      final incomingText = msg.content?.trim() ?? '';
-      if (optimisticText.isNotEmpty &&
-          m.isOutgoing == msg.isOutgoing &&
-          m.isPrivateNote == msg.isPrivateNote &&
-          optimisticText == incomingText) {
-        return true;
-      }
       return false;
     });
 
@@ -352,7 +339,8 @@ class ChatCubit extends Cubit<ChatState> {
   }
 
   Message _mergeUpdatedMessage(Message existing, Message incoming) {
-    final isPartialPayload = incoming.createdAt.millisecondsSinceEpoch <= 0 ||
+    final isPartialPayload =
+        incoming.createdAt.millisecondsSinceEpoch <= 0 ||
         (incoming.content == null &&
             incoming.attachments.isEmpty &&
             (existing.content != null || existing.attachments.isNotEmpty));
@@ -610,6 +598,7 @@ class ChatCubit extends Cubit<ChatState> {
     int? inReplyToId,
   }) async {
     final tempId = _nextTempId();
+    _inFlightSendIds.add(tempId);
     final optimisticMsg = Message(
       id: tempId,
       content: content,
@@ -649,6 +638,7 @@ class ChatCubit extends Cubit<ChatState> {
 
     return result.fold(
       (failure) {
+        _inFlightSendIds.remove(tempId);
         final failedMsg = optimisticMsg.copyWith(
           status: 'failed',
           contentAttributes: {
@@ -666,14 +656,15 @@ class ChatCubit extends Cubit<ChatState> {
         emit(
           state.copyWith(
             messages: updatedList,
-            isSending: false,
+            isSending: _inFlightSendIds.isNotEmpty,
             errorMessage: failure.message,
           ),
         );
         return false;
       },
       (sent) {
-        SoundService().playOutgoingSound();
+        _inFlightSendIds.remove(tempId);
+        if (!isClosed) SoundService().playOutgoingSound();
         final seenIds = <int>{};
         final updatedList = <Message>[];
         bool sentPlaced = false;
@@ -700,7 +691,12 @@ class ChatCubit extends Cubit<ChatState> {
           updatedList.add(sent);
         }
 
-        emit(state.copyWith(messages: updatedList, isSending: false));
+        emit(
+          state.copyWith(
+            messages: updatedList,
+            isSending: _inFlightSendIds.isNotEmpty,
+          ),
+        );
         return true;
       },
     );
@@ -752,6 +748,8 @@ class ChatCubit extends Cubit<ChatState> {
     required String content,
     Map<String, dynamic>? processedParams,
   }) async {
+    final sendToken = _nextTempId();
+    _inFlightSendIds.add(sendToken);
     emit(state.copyWith(isSending: true));
     final result = await repo.sendTemplateMessage(
       conversationId: conversationId,
@@ -764,8 +762,9 @@ class ChatCubit extends Cubit<ChatState> {
 
     return result.fold(
       (failure) {
+        _inFlightSendIds.remove(sendToken);
         final failedMsg = Message(
-          id: -DateTime.now().millisecondsSinceEpoch,
+          id: sendToken,
           content: content,
           conversationId: conversationId,
           messageType: 1,
@@ -786,23 +785,24 @@ class ChatCubit extends Cubit<ChatState> {
         emit(
           state.copyWith(
             messages: [...state.messages, failedMsg],
-            isSending: false,
+            isSending: _inFlightSendIds.isNotEmpty,
             errorMessage: failure.message,
           ),
         );
         return false;
       },
       (sent) {
-        SoundService().playOutgoingSound();
+        _inFlightSendIds.remove(sendToken);
+        if (!isClosed) SoundService().playOutgoingSound();
         if (!state.messages.any((m) => m.id == sent.id)) {
           emit(
             state.copyWith(
               messages: [...state.messages, sent],
-              isSending: false,
+              isSending: _inFlightSendIds.isNotEmpty,
             ),
           );
         } else {
-          emit(state.copyWith(isSending: false));
+          emit(state.copyWith(isSending: _inFlightSendIds.isNotEmpty));
         }
         return true;
       },
@@ -810,30 +810,44 @@ class ChatCubit extends Cubit<ChatState> {
   }
 
   Future<void> retryMessage(Message message) async {
-    final updatedList = state.messages
-        .where((m) => m.id != message.id)
-        .toList();
-    emit(state.copyWith(messages: updatedList));
+    if (!_retryingMessageIds.add(message.id)) return;
+    try {
+      final updatedList = state.messages
+          .where((m) => m.id != message.id)
+          .toList();
+      emit(state.copyWith(messages: updatedList));
 
-    if (message.isTemplate && message.templateName != null) {
-      final tpl = MessageTemplateRegistry.find(message.templateName);
-      await sendTemplate(
-        templateName: message.templateName!,
-        category: tpl?.category ?? 'MARKETING',
-        language: tpl?.language ?? 'ar_EG',
-        content: message.content ?? tpl?.body ?? '',
-      );
-    } else {
-      final rawPaths = message.contentAttributes['local_attachment_paths'];
-      final retryPaths = rawPaths is List
-          ? rawPaths.map((e) => e.toString()).toList()
-          : null;
-      await sendMessage(
-        content: message.content ?? '',
-        isPrivate: message.isPrivateNote,
-        attachmentPaths: retryPaths,
-        inReplyToId: message.inReplyToId,
-      );
+      if (message.isTemplate && message.templateName != null) {
+        final tpl = MessageTemplateRegistry.find(message.templateName);
+        final rawTemplateParams =
+            message.contentAttributes['template_params'] ??
+            message.additionalAttributes['template_params'];
+        final rawProcessedParams = rawTemplateParams is Map
+            ? rawTemplateParams['processed_params']
+            : null;
+        await sendTemplate(
+          templateName: message.templateName!,
+          category: tpl?.category ?? 'MARKETING',
+          language: tpl?.language ?? 'ar_EG',
+          content: message.content ?? tpl?.body ?? '',
+          processedParams: rawProcessedParams is Map
+              ? Map<String, dynamic>.from(rawProcessedParams)
+              : null,
+        );
+      } else {
+        final rawPaths = message.contentAttributes['local_attachment_paths'];
+        final retryPaths = rawPaths is List
+            ? rawPaths.map((e) => e.toString()).toList()
+            : null;
+        await sendMessage(
+          content: message.content ?? '',
+          isPrivate: message.isPrivateNote,
+          attachmentPaths: retryPaths,
+          inReplyToId: message.inReplyToId,
+        );
+      }
+    } finally {
+      _retryingMessageIds.remove(message.id);
     }
   }
 
@@ -871,13 +885,10 @@ class ChatCubit extends Cubit<ChatState> {
       agentId,
       assigneeType: assigneeType,
     );
-    return result.fold(
-      (failure) {
-        emit(state.copyWith(errorMessage: failure.message));
-        return false;
-      },
-      (_) => true,
-    );
+    return result.fold((failure) {
+      emit(state.copyWith(errorMessage: failure.message));
+      return false;
+    }, (_) => true);
   }
 
   Future<void> assignTeam(int? teamId) async {
@@ -898,7 +909,10 @@ class ChatCubit extends Cubit<ChatState> {
       final index = state.messages.indexWhere((m) => m.id == messageId);
       if (index != -1) {
         final updatedList = List<Message>.from(state.messages);
-        updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
+        updatedList[index] = _mergeUpdatedMessage(
+          updatedList[index],
+          updatedMsg,
+        );
         emit(state.copyWith(messages: updatedList));
       }
       return null;
@@ -915,7 +929,10 @@ class ChatCubit extends Cubit<ChatState> {
       final index = state.messages.indexWhere((m) => m.id == messageId);
       if (index != -1) {
         final updatedList = List<Message>.from(state.messages);
-        updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
+        updatedList[index] = _mergeUpdatedMessage(
+          updatedList[index],
+          updatedMsg,
+        );
         emit(state.copyWith(messages: updatedList));
       }
       return null;
@@ -932,7 +949,10 @@ class ChatCubit extends Cubit<ChatState> {
       final index = state.messages.indexWhere((m) => m.id == messageId);
       if (index != -1) {
         final updatedList = List<Message>.from(state.messages);
-        updatedList[index] = _mergeUpdatedMessage(updatedList[index], updatedMsg);
+        updatedList[index] = _mergeUpdatedMessage(
+          updatedList[index],
+          updatedMsg,
+        );
         emit(state.copyWith(messages: updatedList));
       }
       return null;

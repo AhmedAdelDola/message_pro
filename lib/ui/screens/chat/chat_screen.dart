@@ -92,6 +92,23 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
   bool _hasAttemptedTargetFetch = false;
   bool _hasInitialMessageScrolled = false;
   List<ChatListItem> _lastListItems = [];
+  List<Message>? _aiDerivationMessages;
+  Conversation? _aiDerivationConversation;
+  User? _aiDerivationAssignee;
+  int? _aiDerivationCurrentUserId;
+  String? _aiDerivationStatus;
+  bool? _aiDerivationTakenOver;
+  bool? _cachedIsAiHandling;
+  String? _cachedAiAgentName;
+
+  static final RegExp _agentNameInParentheses = RegExp(
+    r'\(([^)]*(?:agent|bot|🤖)[^)]*)\)',
+    caseSensitive: false,
+  );
+  static final RegExp _agentNameAfterTo = RegExp(
+    r'to (.*? agent)',
+    caseSensitive: false,
+  );
 
   void _onReplyToMessage(Message msg) {
     setState(() => _replyingToMessage = msg);
@@ -303,66 +320,84 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
   }
 
   bool _isAiAgentHandling(Conversation conv, List<Message> messages) {
-    if (_isTakenOver) return false;
-
     final currentUser = context.read<AuthCubit>().currentUser;
     final currentUserId = currentUser?.id;
-
-    if (_currentAssignee != null && currentUserId != null && _currentAssignee?.id == currentUserId) {
-      return false;
+    final isCached =
+        identical(_aiDerivationMessages, messages) &&
+        identical(_aiDerivationConversation, conv) &&
+        identical(_aiDerivationAssignee, _currentAssignee) &&
+        _aiDerivationCurrentUserId == currentUserId &&
+        _aiDerivationStatus == _status &&
+        _aiDerivationTakenOver == _isTakenOver;
+    if (isCached && _cachedIsAiHandling != null) {
+      return _cachedIsAiHandling!;
     }
 
-    if (_status.toLowerCase() == 'bot') return true;
+    _aiDerivationMessages = messages;
+    _aiDerivationConversation = conv;
+    _aiDerivationAssignee = _currentAssignee;
+    _aiDerivationCurrentUserId = currentUserId;
+    _aiDerivationStatus = _status;
+    _aiDerivationTakenOver = _isTakenOver;
+    _cachedAiAgentName = null;
+
+    if (_isTakenOver) return _cachedIsAiHandling = false;
+    if (_currentAssignee != null &&
+        currentUserId != null &&
+        _currentAssignee?.id == currentUserId) {
+      return _cachedIsAiHandling = false;
+    }
+    if (_status.toLowerCase() == 'bot') return _cachedIsAiHandling = true;
 
     if (_currentAssignee != null) {
-      if (_currentAssignee!.isBot) return true;
+      if (_currentAssignee!.isBot) return _cachedIsAiHandling = true;
       final nameLower = _currentAssignee!.name.trim().toLowerCase();
       if (nameLower == 'sales agent' ||
           nameLower == 'ai agent' ||
           nameLower == 'bot' ||
           nameLower.startsWith('🤖') ||
           nameLower.startsWith('🤠 sales agent')) {
-        return true;
+        return _cachedIsAiHandling = true;
       }
     }
 
-    if (conv.isAiAgentHandling) return true;
-
+    if (conv.isAiAgentHandling) return _cachedIsAiHandling = true;
     for (int i = messages.length - 1; i >= 0; i--) {
       final msg = messages[i];
       final c = (msg.content ?? '').toLowerCase();
-      if (c.contains('assigning ai agent') ||
-          c.contains('assigned this contact to') ||
+      if (c.contains('assigned this contact to') ||
           c.contains('assigned to')) {
         if (c.contains('agent') || c.contains('bot') || c.contains('🤖')) {
-          return true;
+          return _cachedIsAiHandling = true;
         }
         break;
       }
     }
-
-    return false;
+    return _cachedIsAiHandling = false;
   }
 
   String _getAiAgentName(Conversation conv, List<Message> messages) {
+    if (_cachedAiAgentName != null &&
+        identical(_aiDerivationMessages, messages) &&
+        identical(_aiDerivationConversation, conv) &&
+        identical(_aiDerivationAssignee, _currentAssignee)) {
+      return _cachedAiAgentName!;
+    }
     if (_currentAssignee != null && _currentAssignee!.name.isNotEmpty) {
-      return _currentAssignee!.name;
+      return _cachedAiAgentName = _currentAssignee!.name;
     }
     for (int i = messages.length - 1; i >= 0; i--) {
-      final msg = messages[i];
-      final c = msg.content ?? '';
-      final regex = RegExp(r'\(([^)]*(?:agent|bot|🤖)[^)]*)\)', caseSensitive: false);
-      final match = regex.firstMatch(c);
+      final c = messages[i].content ?? '';
+      final match = _agentNameInParentheses.firstMatch(c);
       if (match != null) {
-        return match.group(1) ?? 'Sales agent';
+        return _cachedAiAgentName = match.group(1) ?? 'Sales agent';
       }
-      final regex2 = RegExp(r'to (.*? agent)', caseSensitive: false);
-      final match2 = regex2.firstMatch(c);
+      final match2 = _agentNameAfterTo.firstMatch(c);
       if (match2 != null) {
-        return match2.group(1) ?? 'Sales agent';
+        return _cachedAiAgentName = match2.group(1) ?? 'Sales agent';
       }
     }
-    return 'Sales agent';
+    return _cachedAiAgentName = 'Sales agent';
   }
 
   Future<void> _handleTakeover() async {

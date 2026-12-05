@@ -16,7 +16,16 @@ class RealtimeEvent {
 class ActionCableClient {
   static final ActionCableClient _instance = ActionCableClient._internal();
   factory ActionCableClient() => _instance;
-  ActionCableClient._internal();
+  ActionCableClient._internal()
+    : _storage = SecureStorageService(),
+      _channelFactory = WebSocketChannel.connect;
+
+  @visibleForTesting
+  // ignore: prefer_initializing_formals
+  ActionCableClient.forTesting({
+    required WebSocketChannel Function(Uri uri) channelFactory,
+  }) : _storage = SecureStorageService(),
+       _channelFactory = channelFactory;
 
   static const Duration _pingTimeout = Duration(seconds: 25);
   static const Duration _watchdogInterval = Duration(seconds: 10);
@@ -26,6 +35,7 @@ class ActionCableClient {
   Timer? _presenceTimer;
   Timer? _reconnectTimer;
   Timer? _watchdogTimer;
+  Timer? _subscriptionTimer;
 
   bool _isConnected = false;
   bool _isConnecting = false;
@@ -45,6 +55,7 @@ class ActionCableClient {
   Stream<RealtimeEvent> get events => _eventController.stream;
 
   final _reconnectedController = StreamController<void>.broadcast();
+
   /// Fires whenever the WebSocket successfully reconnects and confirms
   /// RoomChannel subscription after a previous connection.
   Stream<void> get onReconnected => _reconnectedController.stream;
@@ -55,7 +66,8 @@ class ActionCableClient {
   bool get isConnected => _isConnected;
   bool get isConnecting => _isConnecting;
 
-  final SecureStorageService _storage = SecureStorageService();
+  final SecureStorageService _storage;
+  final WebSocketChannel Function(Uri uri) _channelFactory;
 
   Future<void> connect({
     required String pubSubToken,
@@ -63,7 +75,8 @@ class ActionCableClient {
     required int userId,
     String? customWsUrl,
   }) async {
-    final credentialsChanged = _lastPubSubToken != pubSubToken ||
+    final credentialsChanged =
+        _lastPubSubToken != pubSubToken ||
         _lastAccountId != accountId ||
         _lastUserId != userId ||
         _lastCustomWsUrl != customWsUrl;
@@ -97,7 +110,7 @@ class ActionCableClient {
 
     try {
       String wsUrl = customWsUrl ?? AppConfig.defaultWebSocketUrl;
-      final savedBase = await _storage.getBaseUrl();
+      final savedBase = customWsUrl == null ? await _storage.getBaseUrl() : '';
       if (customWsUrl == null && savedBase.isNotEmpty) {
         final host = savedBase
             .replaceFirst(RegExp(r'^https?:\/\/'), '')
@@ -114,15 +127,16 @@ class ActionCableClient {
       debugPrint(
         'Connecting to WebSocket: $wsUrl (attempt: $_reconnectAttempts)',
       );
-      final channel = WebSocketChannel.connect(Uri.parse(wsUrl));
+      final channel = _channelFactory(Uri.parse(wsUrl));
       _channel = channel;
 
-      // Wait for the TCP/WebSocket handshake to actually complete before
-      // marking connected or subscribing (bounded so a zombie socket never
-      // leaves _isConnecting stuck true forever).
+      // The transport handshake is only the first step. The client is not
+      // online until ActionCable confirms its RoomChannel subscription.
       await channel.ready.timeout(const Duration(seconds: 10));
 
-      if (_manualDisconnect || epoch != _connectionEpoch || _channel != channel) {
+      if (_manualDisconnect ||
+          epoch != _connectionEpoch ||
+          _channel != channel) {
         try {
           channel.sink.close();
         } catch (_) {}
@@ -130,16 +144,11 @@ class ActionCableClient {
       }
 
       _lastServerActivityAt = DateTime.now();
-      _isConnected = true;
-      _isConnecting = false;
-      _reconnectAttempts = 0;
-      _connectionStateController.add(true);
-
       _channelSubscription = channel.stream.listen(
         (dynamic rawMessage) {
           if (epoch != _connectionEpoch) return;
           _lastServerActivityAt = DateTime.now();
-          _handleMessage(rawMessage);
+          _handleMessage(rawMessage, epoch);
         },
         onDone: () {
           if (epoch != _connectionEpoch || _manualDisconnect) return;
@@ -155,8 +164,13 @@ class ActionCableClient {
       );
 
       _subscribe(pubSubToken, accountId, userId);
-      _startPresenceTimer(pubSubToken, accountId, userId, epoch);
-      _startWatchdogTimer(epoch);
+      _subscriptionTimer?.cancel();
+      _subscriptionTimer = Timer(const Duration(seconds: 10), () {
+        if (epoch == _connectionEpoch && !_isConnected) {
+          debugPrint('ActionCable subscription confirmation timed out');
+          _handleDisconnect();
+        }
+      });
     } catch (e) {
       if (epoch != _connectionEpoch || _manualDisconnect) return;
       debugPrint('WebSocket connection failed: $e');
@@ -165,7 +179,7 @@ class ActionCableClient {
   }
 
   void _subscribe(String token, int accountId, int userId) {
-    if (_channel == null || !_isConnected) return;
+    if (_channel == null || !_isConnecting) return;
 
     final identifier = jsonEncode({
       'channel': 'RoomChannel',
@@ -186,12 +200,7 @@ class ActionCableClient {
     }
   }
 
-  void _startPresenceTimer(
-    String token,
-    int accountId,
-    int userId,
-    int epoch,
-  ) {
+  void _startPresenceTimer(String token, int accountId, int userId, int epoch) {
     _presenceTimer?.cancel();
     _presenceTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       if (epoch != _connectionEpoch || !_isConnected || _channel == null) {
@@ -234,7 +243,8 @@ class ActionCableClient {
     });
   }
 
-  void _handleMessage(dynamic raw) {
+  void _handleMessage(dynamic raw, int epoch) {
+    if (epoch != _connectionEpoch || _manualDisconnect) return;
     try {
       final decoded = jsonDecode(raw.toString());
       if (decoded is! Map<String, dynamic>) return;
@@ -243,9 +253,25 @@ class ActionCableClient {
       if (type == 'ping' || type == 'welcome') return;
 
       if (type == 'confirm_subscription') {
+        if (_isConnected) return;
         debugPrint('ActionCable RoomChannel subscription confirmed!');
+        _subscriptionTimer?.cancel();
+        _subscriptionTimer = null;
+        _isConnecting = false;
+        _isConnected = true;
+        _reconnectAttempts = 0;
+        _connectionStateController.add(true);
+        final token = _lastPubSubToken;
+        final accountId = _lastAccountId;
+        final userId = _lastUserId;
+        if (token != null && accountId != null && userId != null) {
+          _startPresenceTimer(token, accountId, userId, epoch);
+          _startWatchdogTimer(epoch);
+        }
         if (_wasConnectedBefore) {
-          debugPrint('WebSocket reconnected & subscribed! Emitting onReconnected');
+          debugPrint(
+            'WebSocket reconnected & subscribed! Emitting onReconnected',
+          );
           _reconnectedController.add(null);
         }
         _wasConnectedBefore = true;
@@ -253,7 +279,9 @@ class ActionCableClient {
       }
 
       if (type == 'disconnect') {
-        debugPrint('ActionCable server requested disconnect: ${decoded['reason']}');
+        debugPrint(
+          'ActionCable server requested disconnect: ${decoded['reason']}',
+        );
         _handleDisconnect();
         return;
       }
@@ -272,6 +300,8 @@ class ActionCableClient {
   }
 
   void _cleanupChannel() {
+    _subscriptionTimer?.cancel();
+    _subscriptionTimer = null;
     _presenceTimer?.cancel();
     _presenceTimer = null;
     _watchdogTimer?.cancel();
@@ -305,8 +335,10 @@ class ActionCableClient {
     }
 
     _reconnectAttempts++;
-    final delaySeconds =
-        min(20, max(2, pow(2, min(_reconnectAttempts, 4)).toInt()));
+    final delaySeconds = min(
+      20,
+      max(2, pow(2, min(_reconnectAttempts, 4)).toInt()),
+    );
     debugPrint(
       'WebSocket disconnected. Reconnecting in $delaySeconds seconds (attempt $_reconnectAttempts)...',
     );
@@ -345,7 +377,8 @@ class ActionCableClient {
     }
 
     final last = _lastServerActivityAt;
-    final isStale = !_isConnected ||
+    final isStale =
+        !_isConnected ||
         last == null ||
         DateTime.now().difference(last) > const Duration(seconds: 15);
 

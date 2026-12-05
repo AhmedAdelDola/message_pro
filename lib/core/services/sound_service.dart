@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,11 +23,19 @@ class ChatSoundOption {
 class SoundService {
   static final SoundService _instance = SoundService._internal();
   factory SoundService() => _instance;
-  SoundService._internal();
+  SoundService._internal() : _playerFactory = AudioPlayer.new;
+
+  @visibleForTesting
+  SoundService.forTesting({required AudioPlayer Function() playerFactory})
+    : _playerFactory = playerFactory;
+
+  final AudioPlayer Function() _playerFactory;
 
   bool _soundEnabled = true;
   String _selectedSound = 'whatsapp';
   AudioPlayer? _incomingPlayer;
+  AudioPlayer? _previewPlayer;
+  AudioPlayer? _outgoingPlayer;
   DateTime? _lastIncomingSoundAt;
   static const Duration _incomingSoundCooldown = Duration(milliseconds: 1500);
 
@@ -125,11 +135,12 @@ class SoundService {
         (s) => s.id == soundId,
         orElse: () => availableSounds.first,
       );
-      final player = AudioPlayer();
-      await player.play(AssetSource(sound.assetPath), mode: PlayerMode.lowLatency);
-      player.onPlayerComplete.listen((_) {
-        player.dispose();
-      });
+      _previewPlayer ??= _playerFactory();
+      await _previewPlayer!.stop();
+      await _previewPlayer!.play(
+        AssetSource(sound.assetPath),
+        mode: PlayerMode.lowLatency,
+      );
     } catch (e) {
       debugPrint('Error playing sound preview: $e');
     }
@@ -147,7 +158,7 @@ class SoundService {
     _lastIncomingSoundAt = now;
     try {
       final sound = currentSoundOption;
-      _incomingPlayer ??= AudioPlayer();
+      _incomingPlayer ??= _playerFactory();
       await _incomingPlayer!.stop();
       await _incomingPlayer!.play(
         AssetSource(sound.assetPath),
@@ -162,13 +173,26 @@ class SoundService {
   Future<void> playOutgoingSound() async {
     if (!_soundEnabled) return;
     try {
-      final player = AudioPlayer();
-      await player.play(AssetSource('sounds/message_sent.wav'), mode: PlayerMode.lowLatency);
-      player.onPlayerComplete.listen((_) {
-        player.dispose();
-      });
+      _outgoingPlayer ??= _playerFactory();
+      await _outgoingPlayer!.stop();
+      await _outgoingPlayer!.play(
+        AssetSource('sounds/message_sent.wav'),
+        mode: PlayerMode.lowLatency,
+      );
     } catch (e) {
       debugPrint('Error playing outgoing message sound: $e');
     }
+  }
+
+  Future<void> dispose() async {
+    final players = <AudioPlayer>{
+      if (_incomingPlayer != null) _incomingPlayer!,
+      if (_previewPlayer != null) _previewPlayer!,
+      if (_outgoingPlayer != null) _outgoingPlayer!,
+    };
+    _incomingPlayer = null;
+    _previewPlayer = null;
+    _outgoingPlayer = null;
+    await Future.wait(players.map((player) => player.dispose()));
   }
 }

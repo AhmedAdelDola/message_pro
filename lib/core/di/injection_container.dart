@@ -2,6 +2,7 @@ import 'package:get_it/get_it.dart';
 import '../network/api_client.dart';
 import '../network/websocket_client.dart';
 import '../services/network_status_service.dart';
+import '../services/push_notification_service.dart';
 import '../storage/secure_storage_service.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/conversation_repository.dart';
@@ -27,7 +28,11 @@ Future<void> initDI() async {
   sl.registerLazySingleton<ApiClient>(() => ApiClient());
   sl.registerLazySingleton<ActionCableClient>(() => ActionCableClient());
   sl.registerLazySingleton<NetworkStatusService>(
-    () => NetworkStatusService(ws: sl(), storage: sl()),
+    () => NetworkStatusService(
+      ws: sl(),
+      storage: sl(),
+      onReachable: PushNotificationService.registerDeviceToken,
+    ),
   );
 
   // 2. Repositories
@@ -51,46 +56,38 @@ Future<void> initDI() async {
   sl.registerFactory<ConversationCubit>(
     () => ConversationCubit(repo: sl(), ws: sl()),
   );
-  sl.registerFactoryParam<ChatCubit, dynamic, dynamic>(
-    (param1, param2) {
-      if (param1 is Conversation) {
-        return ChatCubit(
-          conversationId: param1.id,
-          accountId: param1.accountId,
-          repo: sl(),
-          ws: sl(),
-          contactLastSeenAt: param1.contactLastSeenAt,
-          initialScheduledMessages: param1.scheduledMessages,
-          initialStatus: param1.status,
-        );
-      }
-      final convId = param1 is int ? param1 : (int.tryParse(param1?.toString() ?? '') ?? 0);
-      final accId = param2 is int ? param2 : (param2 is Conversation ? param2.accountId : null);
-      final lastSeen = param2 is DateTime ? param2 : null;
+  sl.registerFactoryParam<ChatCubit, dynamic, dynamic>((param1, param2) {
+    if (param1 is Conversation) {
       return ChatCubit(
-        conversationId: convId,
-        accountId: accId,
+        conversationId: param1.id,
+        accountId: param1.accountId,
         repo: sl(),
         ws: sl(),
-        contactLastSeenAt: lastSeen,
+        contactLastSeenAt: param1.contactLastSeenAt,
+        initialScheduledMessages: param1.scheduledMessages,
+        initialStatus: param1.status,
       );
-    },
-  );
-  sl.registerFactory<NotificationCubit>(
-    () => NotificationCubit(repo: sl()),
-  );
-  sl.registerFactory<CallsCubit>(
-    () => CallsCubit(),
-  );
-  sl.registerFactory<SettingsCubit>(
-    () => SettingsCubit(),
-  );
-  sl.registerFactory<ShorebirdCubit>(
-    () => ShorebirdCubit(),
-  );
-  sl.registerFactory<ContactsCubit>(
-    () => ContactsCubit(repository: sl()),
-  );
+    }
+    final convId = param1 is int
+        ? param1
+        : (int.tryParse(param1?.toString() ?? '') ?? 0);
+    final accId = param2 is int
+        ? param2
+        : (param2 is Conversation ? param2.accountId : null);
+    final lastSeen = param2 is DateTime ? param2 : null;
+    return ChatCubit(
+      conversationId: convId,
+      accountId: accId,
+      repo: sl(),
+      ws: sl(),
+      contactLastSeenAt: lastSeen,
+    );
+  });
+  sl.registerFactory<NotificationCubit>(() => NotificationCubit(repo: sl()));
+  sl.registerFactory<CallsCubit>(() => CallsCubit());
+  sl.registerFactory<SettingsCubit>(() => SettingsCubit());
+  sl.registerFactory<ShorebirdCubit>(() => ShorebirdCubit());
+  sl.registerFactory<ContactsCubit>(() => ContactsCubit(repository: sl()));
   sl.registerFactoryParam<ContactDetailsCubit, Contact, List<LifecycleStage>?>(
     (contact, stages) => ContactDetailsCubit(
       contactRepo: sl(),

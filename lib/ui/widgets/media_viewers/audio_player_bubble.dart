@@ -74,7 +74,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
 
   Future<Source> _resolveSource() async {
     final url = _cleanAudioUrl;
-    final cached = await AudioCacheService().cacheAudioFile(url);
+    final cached = await AudioCacheService().getCachedFilePath(url);
     if (cached != null && File(cached).existsSync()) {
       return DeviceFileSource(cached);
     }
@@ -85,6 +85,9 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
       if (File(url).existsSync()) {
         return DeviceFileSource(url);
       }
+    }
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      unawaited(AudioCacheService().cacheAudioFile(url));
     }
     return UrlSource(url);
   }
@@ -149,6 +152,7 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
   }
 
   Future<void> _togglePlayPause() async {
+    if (_isLoading || !mounted) return;
     final player = _ensurePlayer();
     if (_playerState == PlayerState.playing) {
       await player.pause();

@@ -116,15 +116,19 @@ class BubbleAdReferralCard extends StatelessWidget {
                     color: const Color(0xFF1877F2),
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    platformName,
-                    style: const TextStyle(
-                      color: Color(0xFF1877F2),
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      platformName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF1877F2),
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 6),
                   if (targetUrl != null && targetUrl.isNotEmpty)
                     InkWell(
                       onTap: () {

@@ -22,7 +22,8 @@ class MessageOperationsService implements IMessageOperations {
   }
 
   @override
-  List<Message>? getCachedMessages(int conversationId) => _cachedMessages[conversationId];
+  List<Message>? getCachedMessages(int conversationId) =>
+      _cachedMessages[conversationId];
 
   @override
   Future<List<Message>> getLocalCachedMessages(int conversationId) async {
@@ -63,7 +64,9 @@ class MessageOperationsService implements IMessageOperations {
           final data = response.data;
 
           List list = [];
-          if (data is Map && data['data'] != null && data['data']['payload'] != null) {
+          if (data is Map &&
+              data['data'] != null &&
+              data['data']['payload'] != null) {
             list = data['data']['payload'];
           } else if (data is Map && data['payload'] != null) {
             list = data['payload'];
@@ -87,9 +90,7 @@ class MessageOperationsService implements IMessageOperations {
           return Left(ServerFailure(e.toString()));
         }
       },
-      attributes: {
-        'conversation_id': conversationId.toString(),
-      },
+      attributes: {'conversation_id': conversationId.toString()},
       onResult: (trace, either) {
         either.fold(
           (_) {},
@@ -119,15 +120,19 @@ class MessageOperationsService implements IMessageOperations {
           formData.fields.add(MapEntry('echo_id', echoId));
         }
         if (inReplyToId != null) {
-          formData.fields.add(MapEntry('content_attributes[in_reply_to]', inReplyToId.toString()));
+          formData.fields.add(
+            MapEntry('content_attributes[in_reply_to]', inReplyToId.toString()),
+          );
         }
         final pathsToSend = attachmentPaths.take(10);
         for (final path in pathsToSend) {
           final fileName = path.split(RegExp(r'[\\/]')).last;
-          formData.files.add(MapEntry(
-            'attachments[]',
-            await MultipartFile.fromFile(path, filename: fileName),
-          ));
+          formData.files.add(
+            MapEntry(
+              'attachments[]',
+              await MultipartFile.fromFile(path, filename: fileName),
+            ),
+          );
         }
         postData = formData;
       } else {
@@ -137,15 +142,19 @@ class MessageOperationsService implements IMessageOperations {
           'private': isPrivate,
           if (echoId != null) 'echo_id': echoId,
           if (inReplyToId != null)
-            'content_attributes': {
-              'in_reply_to': inReplyToId,
-            },
+            'content_attributes': {'in_reply_to': inReplyToId},
         };
       }
 
       final response = await _api.post(
         'conversations/$conversationId/messages',
         data: postData,
+        options: attachmentPaths?.isNotEmpty == true
+            ? Options(
+                sendTimeout: const Duration(minutes: 3),
+                receiveTimeout: const Duration(minutes: 2),
+              )
+            : null,
       );
 
       final resData = response.data;
@@ -234,7 +243,9 @@ class MessageOperationsService implements IMessageOperations {
       final serverMsg = res is Map
           ? (res['message'] ?? res['error'])?.toString()
           : null;
-      return Left(ServerFailure(serverMsg ?? e.message ?? 'فشل في تعديل الرسالة'));
+      return Left(
+        ServerFailure(serverMsg ?? e.message ?? 'فشل في تعديل الرسالة'),
+      );
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }
@@ -259,8 +270,8 @@ class MessageOperationsService implements IMessageOperations {
       final msgMap = (resData is Map && resData['payload'] is Map)
           ? resData['payload']
           : ((resData is Map && resData['data'] is Map)
-              ? resData['data']
-              : (resData is Map ? resData : <String, dynamic>{}));
+                ? resData['data']
+                : (resData is Map ? resData : <String, dynamic>{}));
       final message = Message.fromJson(Map<String, dynamic>.from(msgMap));
       return Right(message);
     } on DioException catch (e) {
@@ -278,7 +289,9 @@ class MessageOperationsService implements IMessageOperations {
       final serverMsg = res is Map
           ? (res['message'] ?? res['error'])?.toString()
           : null;
-      return Left(ServerFailure(serverMsg ?? e.message ?? 'فشل في حذف الرسالة'));
+      return Left(
+        ServerFailure(serverMsg ?? e.message ?? 'فشل في حذف الرسالة'),
+      );
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }
@@ -306,7 +319,9 @@ class MessageOperationsService implements IMessageOperations {
       final serverMsg = res is Map
           ? (res['message'] ?? res['error'])?.toString()
           : null;
-      return Left(ServerFailure(serverMsg ?? e.message ?? 'فشل في إضافة التفاعل'));
+      return Left(
+        ServerFailure(serverMsg ?? e.message ?? 'فشل في إضافة التفاعل'),
+      );
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }
@@ -323,10 +338,14 @@ class MessageOperationsService implements IMessageOperations {
         'conversations/$conversationId/messages/$messageId/reactions',
       );
       final data = response.data;
-      final rawParticipants = data is Map ? (data['participants'] ?? data['data']) : data;
+      final rawParticipants = data is Map
+          ? (data['participants'] ?? data['data'])
+          : data;
 
       final actorToEmoji = <String, String>{};
-      final rawReactions = contentAttributes?['reactions'] ?? (data is Map ? data['reactions'] : null);
+      final rawReactions =
+          contentAttributes?['reactions'] ??
+          (data is Map ? data['reactions'] : null);
       if (rawReactions is List) {
         for (final r in rawReactions) {
           if (r is Map) {
@@ -344,8 +363,11 @@ class MessageOperationsService implements IMessageOperations {
         for (final p in rawParticipants) {
           if (p is Map) {
             final pMap = Map<String, dynamic>.from(p);
-            final actorKey = pMap['actor']?.toString() ??
-                (pMap['type'] != null && pMap['id'] != null ? '${pMap['type']}:${pMap['id']}' : null);
+            final actorKey =
+                pMap['actor']?.toString() ??
+                (pMap['type'] != null && pMap['id'] != null
+                    ? '${pMap['type']}:${pMap['id']}'
+                    : null);
             final emoji = actorToEmoji[actorKey] ?? pMap['emoji']?.toString();
             list.add(ReactionParticipant.fromJson(pMap, emoji: emoji));
           }
@@ -357,21 +379,26 @@ class MessageOperationsService implements IMessageOperations {
       final serverMsg = res is Map
           ? (res['message'] ?? res['error'])?.toString()
           : null;
-      return Left(ServerFailure(serverMsg ?? e.message ?? 'فشل في عرض تفاصيل التفاعلات'));
+      return Left(
+        ServerFailure(serverMsg ?? e.message ?? 'فشل في عرض تفاصيل التفاعلات'),
+      );
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }
   }
 
   @override
-  Future<Either<Failure, List<MessageTemplate>>> fetchInboxTemplates(int inboxId) async {
+  Future<Either<Failure, List<MessageTemplate>>> fetchInboxTemplates(
+    int inboxId,
+  ) async {
     try {
       final response = await _api.get('inboxes/$inboxId/message_templates');
       final data = response.data;
 
       dynamic rawTemplates;
       if (data is Map) {
-        rawTemplates = data['payload'] ??
+        rawTemplates =
+            data['payload'] ??
             data['message_templates'] ??
             data['data']?['payload'] ??
             data['data'];
@@ -384,7 +411,9 @@ class MessageOperationsService implements IMessageOperations {
         for (final t in rawTemplates) {
           if (t is Map) {
             try {
-              final tpl = MessageTemplate.fromJson(Map<String, dynamic>.from(t));
+              final tpl = MessageTemplate.fromJson(
+                Map<String, dynamic>.from(t),
+              );
               if (tpl.name.isNotEmpty) {
                 list.add(tpl);
               }
@@ -397,12 +426,17 @@ class MessageOperationsService implements IMessageOperations {
         try {
           final resFallback = await _api.get('inboxes/$inboxId');
           final dataFb = resFallback.data;
-          final rawFb = dataFb is Map ? (dataFb['message_templates'] ?? dataFb['payload']?['message_templates']) : null;
+          final rawFb = dataFb is Map
+              ? (dataFb['message_templates'] ??
+                    dataFb['payload']?['message_templates'])
+              : null;
           if (rawFb is List) {
             for (final t in rawFb) {
               if (t is Map) {
                 try {
-                  final tpl = MessageTemplate.fromJson(Map<String, dynamic>.from(t));
+                  final tpl = MessageTemplate.fromJson(
+                    Map<String, dynamic>.from(t),
+                  );
                   if (tpl.name.isNotEmpty) list.add(tpl);
                 } catch (_) {}
               }
@@ -423,18 +457,26 @@ class MessageOperationsService implements IMessageOperations {
   }
 
   @override
-  Future<Either<Failure, List<MessageTemplate>>> fetchConversationTemplates(int conversationId) async {
+  Future<Either<Failure, List<MessageTemplate>>> fetchConversationTemplates(
+    int conversationId,
+  ) async {
     try {
-      final response = await _api.get('conversations/$conversationId/message_templates');
+      final response = await _api.get(
+        'conversations/$conversationId/message_templates',
+      );
       final data = response.data;
-      final rawTemplates = data is Map ? (data['payload'] ?? data['data']) : (data is List ? data : null);
+      final rawTemplates = data is Map
+          ? (data['payload'] ?? data['data'])
+          : (data is List ? data : null);
 
       final list = <MessageTemplate>[];
       if (rawTemplates is List) {
         for (final t in rawTemplates) {
           if (t is Map) {
             try {
-              final tpl = MessageTemplate.fromJson(Map<String, dynamic>.from(t));
+              final tpl = MessageTemplate.fromJson(
+                Map<String, dynamic>.from(t),
+              );
               if (tpl.name.isNotEmpty) list.add(tpl);
             } catch (_) {}
           }
@@ -460,10 +502,7 @@ class MessageOperationsService implements IMessageOperations {
     try {
       final response = await _api.post(
         'conversations/$conversationId/messages/send_browser_whatsapp_list',
-        data: {
-          'template_id': templateId,
-          'variables': variables,
-        },
+        data: {'template_id': templateId, 'variables': variables},
       );
       final resData = response.data;
       final msgMap = (resData is Map && resData['payload'] is Map)
@@ -487,7 +526,8 @@ class MessageOperationsService implements IMessageOperations {
         language: 'ar_EG',
         status: 'APPROVED',
         header: 'خصم 25% لفترة محدودة',
-        body: 'أهلًا 👋\nلسه بتفكّر تبدأ مع *Message Pro*؟\nابدأ دلوقتي ووفر *ربع قيمة أول اشتراك* 🎉\n\nاختار الاشتراك *الشهري أو النصف سنوي (6 شهور)* واستفيد بخصم *25% على أول اشتراك فقط*.\n\n⏳ اشترك لحد *1 نوفمبر* للاستفادة بالعرض.\n\nشوف الأسعار بعد الخصم، واختار الباقة المناسبة لشغلك 👇',
+        body:
+            'أهلًا 👋\nلسه بتفكّر تبدأ مع *Message Pro*؟\nابدأ دلوقتي ووفر *ربع قيمة أول اشتراك* 🎉\n\nاختار الاشتراك *الشهري أو النصف سنوي (6 شهور)* واستفيد بخصم *25% على أول اشتراك فقط*.\n\n⏳ اشترك لحد *1 نوفمبر* للاستفادة بالعرض.\n\nشوف الأسعار بعد الخصم، واختار الباقة المناسبة لشغلك 👇',
         buttons: ['شوف الأسعار بعد الخصم', 'ساعدني أختار باقة', 'إيقاف العروض'],
         labels: ['marketing', 'offers'],
       ),
@@ -497,7 +537,8 @@ class MessageOperationsService implements IMessageOperations {
         category: 'UTILITY',
         language: 'ar_EG',
         status: 'APPROVED',
-        body: 'هذه رسالة اختبار ربط واتساب التي طلبتها من Message Pro.\nمرجع الاختبار: MP-20261027.\nلا يلزم اتخاذ أي إجراء.',
+        body:
+            'هذه رسالة اختبار ربط واتساب التي طلبتها من Message Pro.\nمرجع الاختبار: MP-20261027.\nلا يلزم اتخاذ أي إجراء.',
         buttons: [],
         labels: ['system', 'test'],
       ),
@@ -507,7 +548,8 @@ class MessageOperationsService implements IMessageOperations {
         category: 'UTILITY',
         language: 'ar_EG',
         status: 'APPROVED',
-        body: 'أهلًا يا فندم، حاولنا نكلم حضرتك بخصوص المكالمة اللي طلبتها عن مسج برو. لو الوقت مش مناسب، ابعتلنا الوقت اللي يناسبك وهنكلمك 📞',
+        body:
+            'أهلًا يا فندم، حاولنا نكلم حضرتك بخصوص المكالمة اللي طلبتها عن مسج برو. لو الوقت مش مناسب، ابعتلنا الوقت اللي يناسبك وهنكلمك 📞',
         buttons: [],
         labels: ['callbacks', 'support'],
       ),
@@ -518,7 +560,8 @@ class MessageOperationsService implements IMessageOperations {
         language: 'ar_EG',
         status: 'APPROVED',
         header: 'عرض خاص ليك',
-        body: 'مبروك ربط أول قناة 🎉\n\nتقدر تحصل على خصم *٢٠٪* على أول اشتراك في مسج برو لو اشتركت خلال *٧٢ ساعة* من دلوقتي. العرض متاح لغاية *٣٠ سبتمبر ٢٠٢٦ الساعة ١:٣٠ ظهرًا بتوقيت القاهرة*.\n\nحابب تستفيد من العرض؟ اضغط على «اطلب العرض» وهنساعدك تكمل.',
+        body:
+            'مبروك ربط أول قناة 🎉\n\nتقدر تحصل على خصم *٢٠٪* على أول اشتراك في مسج برو لو اشتركت خلال *٧٢ ساعة* من دلوقتي. العرض متاح لغاية *٣٠ سبتمبر ٢٠٢٦ الساعة ١:٣٠ ظهرًا بتوقيت القاهرة*.\n\nحابب تستفيد من العرض؟ اضغط على «اطلب العرض» وهنساعدك تكمل.',
         footer: 'لإيقاف رسائل العروض، رد «إيقاف».',
         buttons: ['شوف الباقات', 'اطلب العرض'],
         labels: ['marketing', 'offers'],

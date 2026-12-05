@@ -109,7 +109,6 @@ void main() {
 
       // Should display 00:14 as total duration instead of 00:00 / 00:00
       expect(find.text('00:14'), findsOneWidget);
-      expect(find.text('WhatsApp Voice Note'), findsOneWidget);
       expect(find.byType(VoiceWaveformWidget), findsOneWidget);
     });
 

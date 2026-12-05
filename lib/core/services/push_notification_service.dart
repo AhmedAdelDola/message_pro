@@ -23,40 +23,55 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     if (Firebase.apps.isEmpty) {
       try {
-        await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
       } catch (_) {
         await Firebase.initializeApp();
       }
     }
   } catch (e) {
-    debugPrint('[PushNotification] Error initializing Firebase in background handler: $e');
+    debugPrint(
+      '[PushNotification] Error initializing Firebase in background handler: $e',
+    );
   }
-  debugPrint('[PushNotification] Background message received: ${message.messageId}, data: ${message.data}');
+  debugPrint(
+    '[PushNotification] Background message received: ${message.messageId}, '
+    'data keys: ${message.data.keys.join(', ')}',
+  );
 }
 
 class PushNotificationService {
-  static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
-  static final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
   static Map<String, dynamic>? pendingNotificationData;
 
-  static const AndroidNotificationChannel _defaultChannel = AndroidNotificationChannel(
-    'message_pro_notifications',
-    'Message Pro Notifications',
-    description: 'Notifications for Message Pro incoming messages and conversations',
-    importance: Importance.max,
-    playSound: true,
-    enableVibration: true,
-  );
+  static const AndroidNotificationChannel _defaultChannel =
+      AndroidNotificationChannel(
+        'message_pro_notifications',
+        'Message Pro Notifications',
+        description:
+            'Notifications for Message Pro incoming messages and conversations',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      );
 
-  static const MethodChannel _apnsDiagChannel =
-      MethodChannel('com.message.pro.com/apns_diagnostics');
+  static const MethodChannel _apnsDiagChannel = MethodChannel(
+    'com.message.pro.com/apns_diagnostics',
+  );
   static String? _lastRegisteredToken;
+  static String? _lastRegisteredTokenAccountKey;
   static String? _lastRegistrationError;
+  static final Map<int, Future<void>> _registrationInFlight = {};
 
   static Future<Map<String, String>> getDiagnostics() async {
     final result = <String, String>{};
     try {
-      final settings = await FirebaseMessaging.instance.getNotificationSettings();
+      final settings = await FirebaseMessaging.instance
+          .getNotificationSettings();
       result['permission'] = settings.authorizationStatus.name;
     } catch (e) {
       result['permission'] = 'error: $e';
@@ -72,7 +87,9 @@ class PushNotificationService {
         result['apnsToken'] = 'error: $e';
       }
       try {
-        final native = await _apnsDiagChannel.invokeMapMethod<String, dynamic>('getApnsStatus');
+        final native = await _apnsDiagChannel.invokeMapMethod<String, dynamic>(
+          'getApnsStatus',
+        );
         final err = native?['apnsError']?.toString() ?? '';
         final len = native?['apnsTokenLen'];
         if (err.isNotEmpty) {
@@ -105,7 +122,9 @@ class PushNotificationService {
       // 1. Initialize Firebase Core
       if (Firebase.apps.isEmpty) {
         try {
-          await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+          await Firebase.initializeApp(
+            options: DefaultFirebaseOptions.currentPlatform,
+          );
         } catch (_) {
           await Firebase.initializeApp();
         }
@@ -125,7 +144,9 @@ class PushNotificationService {
         provisional: false,
         sound: true,
       );
-      debugPrint('[PushNotification] User permission status: ${settings.authorizationStatus}');
+      debugPrint(
+        '[PushNotification] User permission status: ${settings.authorizationStatus}',
+      );
 
       // 4. Configure foreground presentation options (iOS/macOS)
       await messaging.setForegroundNotificationPresentationOptions(
@@ -150,7 +171,7 @@ class PushNotificationService {
       await _localNotifications.initialize(
         settings: initSettings,
         onDidReceiveNotificationResponse: (NotificationResponse response) {
-          debugPrint('[PushNotification] Local notification tapped with payload: ${response.payload}');
+          debugPrint('[PushNotification] Local notification tapped');
           if (response.payload != null && response.payload!.isNotEmpty) {
             _handlePayloadString(response.payload!);
           }
@@ -158,38 +179,53 @@ class PushNotificationService {
       );
 
       // 6. Create Android Notification Channel and request runtime notification permission (Android 13+)
-      final androidImplementation =
-          _localNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final androidImplementation = _localNotifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (androidImplementation != null) {
         await androidImplementation.createNotificationChannel(_defaultChannel);
-        final granted = await androidImplementation.requestNotificationsPermission();
-        debugPrint('[PushNotification] Android notification permission granted: $granted');
+        final granted = await androidImplementation
+            .requestNotificationsPermission();
+        debugPrint(
+          '[PushNotification] Android notification permission granted: $granted',
+        );
       }
 
       // 7. Setup Foreground message listener
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        debugPrint('[PushNotification] Foreground message received: ${message.messageId}, notification: ${message.notification?.title}');
+        debugPrint(
+          '[PushNotification] Foreground message received: ${message.messageId}',
+        );
         _showForegroundNotification(message);
       });
 
       // 8. Setup Notification Click when app is running in background
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        debugPrint('[PushNotification] Notification clicked from background: ${message.messageId}, data: ${message.data}');
+        debugPrint(
+          '[PushNotification] Notification clicked from background: ${message.messageId}, data keys: ${message.data.keys.join(', ')}',
+        );
         handleNotificationData(message.data);
       });
 
       // 9. Handle notification that launched the app from terminated state
-      final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+      final initialMessage = await FirebaseMessaging.instance
+          .getInitialMessage();
       if (initialMessage != null) {
-        debugPrint('[PushNotification] App launched from terminated state via message: ${initialMessage.messageId}');
-        pendingNotificationData = Map<String, dynamic>.from(initialMessage.data);
+        debugPrint(
+          '[PushNotification] App launched from terminated state via message: ${initialMessage.messageId}',
+        );
+        pendingNotificationData = Map<String, dynamic>.from(
+          initialMessage.data,
+        );
       }
 
       // 10. Listen to token refresh
       // ignore: deprecated_member_use
-      FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
-        debugPrint('[PushNotification] FCM Token refreshed: $newToken');
+      FirebaseMessaging.instance.onTokenRefresh.listen((_) {
+        debugPrint('[PushNotification] FCM token refreshed');
         _lastRegisteredToken = null;
+        _lastRegisteredTokenAccountKey = null;
         registerDeviceToken();
       });
 
@@ -210,12 +246,14 @@ class PushNotificationService {
       String body = notification?.body ?? '';
 
       if (title.isEmpty && data.isNotEmpty) {
-        title = data['title']?.toString() ??
+        title =
+            data['title']?.toString() ??
             data['sender_name']?.toString() ??
             'Message Pro';
       }
       if (body.isEmpty && data.isNotEmpty) {
-        body = data['content']?.toString() ??
+        body =
+            data['content']?.toString() ??
             data['message']?.toString() ??
             data['body']?.toString() ??
             '';
@@ -260,16 +298,23 @@ class PushNotificationService {
         payload: payload,
       );
     } catch (e) {
-      debugPrint('[PushNotification] Error showing foreground notification: $e');
+      debugPrint(
+        '[PushNotification] Error showing foreground notification: $e',
+      );
     }
   }
 
   /// Central handler for notification payloads from background, terminated, or foreground clicks
-  static Future<void> handleNotificationData(Map<dynamic, dynamic> rawData) async {
+  static Future<void> handleNotificationData(
+    Map<dynamic, dynamic> rawData,
+  ) async {
     final data = Map<String, dynamic>.from(rawData);
-    debugPrint('[PushNotification] handleNotificationData: $data');
+    debugPrint(
+      '[PushNotification] handleNotificationData keys: ${data.keys.join(', ')}',
+    );
 
-    final workspaceStr = data['workspace_id']?.toString() ?? data['account_id']?.toString();
+    final workspaceStr =
+        data['workspace_id']?.toString() ?? data['account_id']?.toString();
     final workspaceId = int.tryParse(workspaceStr ?? '');
     final convId = _extractConversationId(data);
     final msgIdStr = data['message_id']?.toString();
@@ -280,7 +325,9 @@ class PushNotificationService {
     final context = navState?.context ?? navigatorKey.currentContext;
 
     if (context == null) {
-      debugPrint('[PushNotification] Context not ready, storing pending notification data');
+      debugPrint(
+        '[PushNotification] Context not ready, storing pending notification data',
+      );
       pendingNotificationData = data;
       return;
     }
@@ -288,7 +335,9 @@ class PushNotificationService {
     try {
       final authCubit = context.read<AuthCubit>();
       if (authCubit.state is! Authenticated) {
-        debugPrint('[PushNotification] User not authenticated yet, storing pending notification data');
+        debugPrint(
+          '[PushNotification] User not authenticated yet, storing pending notification data',
+        );
         pendingNotificationData = data;
         return;
       }
@@ -296,22 +345,34 @@ class PushNotificationService {
       final currentUser = (authCubit.state as Authenticated).user;
 
       // 1. Workspace Switch if payload specifies a different workspace
-      if (workspaceId != null && workspaceId > 0 && workspaceId != currentUser.accountId) {
-        debugPrint('[PushNotification] Switching workspace from ${currentUser.accountId} to $workspaceId');
+      if (workspaceId != null &&
+          workspaceId > 0 &&
+          workspaceId != currentUser.accountId) {
+        debugPrint(
+          '[PushNotification] Switching workspace from ${currentUser.accountId} to $workspaceId',
+        );
         await authCubit.switchAccount(workspaceId);
         try {
           final switchCtx = navigatorKey.currentContext;
           if (switchCtx != null && switchCtx.mounted) {
-            await switchCtx.read<ConversationCubit>().onWorkspaceSwitched(workspaceId);
+            await switchCtx.read<ConversationCubit>().onWorkspaceSwitched(
+              workspaceId,
+            );
           }
         } catch (e) {
-          debugPrint('[PushNotification] Error notifying ConversationCubit of workspace switch: $e');
+          debugPrint(
+            '[PushNotification] Error notifying ConversationCubit of workspace switch: $e',
+          );
         }
       }
 
       // 2. Conversation Navigation
       if (convId != null && convId > 0) {
-        await navigateToConversation(convId, messageId: messageId, fallbackType: notifType);
+        await navigateToConversation(
+          convId,
+          messageId: messageId,
+          fallbackType: notifType,
+        );
       } else {
         // Fallback for notifications without a conversation ID
         _navigateToFallback(notifType);
@@ -329,7 +390,9 @@ class PushNotificationService {
     if (pendingNotificationData != null) {
       final data = pendingNotificationData!;
       pendingNotificationData = null;
-      debugPrint('[PushNotification] Processing pending notification after session restore: $data');
+      debugPrint(
+        '[PushNotification] Processing pending notification after session restore',
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         handleNotificationData(data);
       });
@@ -339,7 +402,8 @@ class PushNotificationService {
   static void _navigateToFallback(String? notifType) {
     final ctx = navigatorKey.currentContext;
     if (ctx == null || !ctx.mounted) return;
-    if (notifType != null && (notifType.contains('call') || notifType.contains('missed'))) {
+    if (notifType != null &&
+        (notifType.contains('call') || notifType.contains('missed'))) {
       MainLayout.switchTab(ctx, 0); // Calls tab
     } else {
       MainLayout.switchTab(ctx, 3); // Notifications tab
@@ -379,7 +443,8 @@ class PushNotificationService {
     }
 
     // 2. Chatwoot nested primary_actor / conversation object
-    if (data['primary_actor_id'] != null && data['primary_actor_type'] == 'Conversation') {
+    if (data['primary_actor_id'] != null &&
+        data['primary_actor_type'] == 'Conversation') {
       return int.tryParse(data['primary_actor_id'].toString());
     }
 
@@ -416,17 +481,23 @@ class PushNotificationService {
   }) async {
     final nav = navigatorKey.currentState;
     if (nav == null) {
-      debugPrint('[PushNotification] Navigator not available yet for conversation #$conversationId');
+      debugPrint(
+        '[PushNotification] Navigator not available yet for conversation #$conversationId',
+      );
       return;
     }
 
-    debugPrint('[PushNotification] Navigating to conversation #$conversationId with messageId: $messageId');
+    debugPrint(
+      '[PushNotification] Navigating to conversation #$conversationId with messageId: $messageId',
+    );
     try {
       final repo = sl<IConversationRepository>();
       final result = await repo.getConversation(conversationId);
       result.fold(
         (failure) {
-          debugPrint('[PushNotification] Failed to load conversation #$conversationId: ${failure.message}');
+          debugPrint(
+            '[PushNotification] Failed to load conversation #$conversationId: ${failure.message}',
+          );
           _navigateToFallback(fallbackType);
         },
         (conversation) {
@@ -449,10 +520,37 @@ class PushNotificationService {
   static Future<void> registerDeviceToken() async {
     try {
       final storage = sl<SecureStorageService>();
+      final accountId = await storage.getActiveAccountId();
+      if (accountId == null || accountId <= 0) return;
+
+      final existing = _registrationInFlight[accountId];
+      if (existing != null) {
+        await existing;
+        return;
+      }
+
+      late final Future<void> pending;
+      pending = _registerDeviceTokenForAccount(accountId).whenComplete(() {
+        if (identical(_registrationInFlight[accountId], pending)) {
+          _registrationInFlight.remove(accountId);
+        }
+      });
+      _registrationInFlight[accountId] = pending;
+      await pending;
+    } catch (e) {
+      debugPrint('[PushNotification] Error registering FCM token: $e');
+    }
+  }
+
+  static Future<void> _registerDeviceTokenForAccount(int accountId) async {
+    try {
+      final storage = sl<SecureStorageService>();
       final authHeaders = await storage.getAuthHeaders();
       // Only register if user is logged in
       if (authHeaders == null || authHeaders['access-token'] == null) {
-        debugPrint('[PushNotification] User not authenticated, skipping token registration');
+        debugPrint(
+          '[PushNotification] User not authenticated, skipping token registration',
+        );
         return;
       }
 
@@ -467,12 +565,16 @@ class PushNotificationService {
         int retries = 0;
         while (apnsToken == null && retries < 5) {
           retries++;
-          debugPrint('[PushNotification] Waiting for iOS APNs token (attempt $retries/5)...');
+          debugPrint(
+            '[PushNotification] Waiting for iOS APNs token (attempt $retries/5)...',
+          );
           await Future.delayed(const Duration(seconds: 2));
           apnsToken = await FirebaseMessaging.instance.getAPNSToken();
         }
         if (apnsToken == null) {
-          debugPrint('[PushNotification] ⚠️ iOS APNs token is still null (Simulator or missing Push capability/APNs key)');
+          debugPrint(
+            '[PushNotification] ⚠️ iOS APNs token is still null (Simulator or missing Push capability/APNs key)',
+          );
         }
       }
 
@@ -483,7 +585,8 @@ class PushNotificationService {
       } catch (e) {
         debugPrint('[PushNotification] Initial getToken failed: $e');
       }
-      if ((token == null || token.isEmpty) && defaultTargetPlatform == TargetPlatform.iOS) {
+      if ((token == null || token.isEmpty) &&
+          defaultTargetPlatform == TargetPlatform.iOS) {
         await Future.delayed(const Duration(seconds: 3));
         try {
           // ignore: deprecated_member_use
@@ -497,48 +600,67 @@ class PushNotificationService {
         return;
       }
 
-      if (_lastRegisteredToken == token) {
-        debugPrint('[PushNotification] FCM token already registered with backend');
+      final accountTokenKey = '$accountId:$token';
+      if (_lastRegisteredTokenAccountKey == accountTokenKey) {
+        debugPrint(
+          '[PushNotification] FCM token already registered with backend',
+        );
         return;
       }
 
+      // Avoid sending a registration for an account that was switched away
+      // while APNs/FCM token acquisition was in progress.
+      if (await storage.getActiveAccountId() != accountId) return;
+
       debugPrint('[PushNotification] Registering FCM token with backend...');
       final notifRepo = sl<INotificationRepository>();
-      final result = await notifRepo.registerPushToken(token, deviceName: defaultTargetPlatform.name);
+      final result = await notifRepo.registerPushToken(
+        token,
+        deviceName: defaultTargetPlatform.name,
+        accountId: accountId,
+      );
       result.fold(
         (failure) {
           _lastRegistrationError = failure.message;
-          debugPrint('[PushNotification] Failed to register push token: ${failure.message}');
+          debugPrint(
+            '[PushNotification] Failed to register push token: ${failure.message}',
+          );
         },
         (_) async {
           _lastRegistrationError = null;
-          debugPrint('[PushNotification] FCM token registered successfully with backend!');
+          debugPrint(
+            '[PushNotification] FCM token registered successfully with backend!',
+          );
           _lastRegisteredToken = token;
+          _lastRegisteredTokenAccountKey = accountTokenKey;
 
           // Verify and activate push notification flags if empty
           try {
             final settingsResult = await notifRepo.getNotificationSettings();
-            settingsResult.fold(
-              (_) {},
-              (settings) async {
-                if (settings.selectedPushFlags.isEmpty) {
-                  debugPrint('[PushNotification] Enabling default mobile push flags...');
-                  final flagsToEnable = [
-                    'mobile_push_conversation_creation',
-                    'mobile_push_conversation_assignment',
-                    'mobile_push_assigned_conversation_new_message',
-                    'mobile_push_participating_conversation_new_message',
-                    'mobile_push_conversation_mention',
-                  ];
-                  await notifRepo.updateNotificationSettings(
-                    settings.copyWith(selectedPushFlags: flagsToEnable),
-                  );
-                  debugPrint('[PushNotification] Mobile push flags successfully activated');
-                }
-              },
-            );
+            settingsResult.fold((_) {}, (settings) async {
+              if (settings.selectedPushFlags.isEmpty) {
+                debugPrint(
+                  '[PushNotification] Enabling default mobile push flags...',
+                );
+                final flagsToEnable = [
+                  'mobile_push_conversation_creation',
+                  'mobile_push_conversation_assignment',
+                  'mobile_push_assigned_conversation_new_message',
+                  'mobile_push_participating_conversation_new_message',
+                  'mobile_push_conversation_mention',
+                ];
+                await notifRepo.updateNotificationSettings(
+                  settings.copyWith(selectedPushFlags: flagsToEnable),
+                );
+                debugPrint(
+                  '[PushNotification] Mobile push flags successfully activated',
+                );
+              }
+            });
           } catch (e) {
-            debugPrint('[PushNotification] Note: Could not auto-sync notification flags: $e');
+            debugPrint(
+              '[PushNotification] Note: Could not auto-sync notification flags: $e',
+            );
           }
         },
       );
@@ -551,12 +673,14 @@ class PushNotificationService {
   static Future<void> unregisterDeviceToken() async {
     try {
       // ignore: deprecated_member_use
-      final token = _lastRegisteredToken ?? await FirebaseMessaging.instance.getToken();
+      final token =
+          _lastRegisteredToken ?? await FirebaseMessaging.instance.getToken();
       if (token != null && token.isNotEmpty) {
         final notifRepo = sl<INotificationRepository>();
         await notifRepo.unregisterPushToken(token);
       }
       _lastRegisteredToken = null;
+      _lastRegisteredTokenAccountKey = null;
     } catch (e) {
       debugPrint('[PushNotification] Error unregistering push token: $e');
     }

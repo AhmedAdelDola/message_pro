@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:dartz/dartz.dart';
 import '../../core/error/failures.dart';
@@ -5,6 +7,7 @@ import '../../core/di/injection_container.dart';
 import '../../core/network/websocket_client.dart';
 import '../../core/services/push_notification_service.dart';
 import '../../core/storage/secure_storage_service.dart';
+import '../../core/utils/request_generation.dart';
 import '../../data/models/user.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/conversation_repository.dart';
@@ -14,12 +17,11 @@ class AuthCubit extends Cubit<AuthState> {
   final IAuthRepository authRepo;
   final SecureStorageService storage;
   final ActionCableClient ws;
+  final RequestGeneration _authRequests = RequestGeneration();
+  Future<void> _accountSwitchQueue = Future<void>.value();
 
-  AuthCubit({
-    required this.authRepo,
-    required this.storage,
-    required this.ws,
-  }) : super(const AuthInitial());
+  AuthCubit({required this.authRepo, required this.storage, required this.ws})
+    : super(const AuthInitial());
 
   User? get currentUser {
     if (state is Authenticated) {
@@ -29,40 +31,45 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<bool> restoreSession() async {
+    final generation = _authRequests.begin();
     emit(const AuthLoading());
     final result = await authRepo.restoreSession();
+    if (!_authRequests.isCurrent(generation) || isClosed) return false;
 
     return result.fold(
-      (failure) {
+      (_) {
         emit(const Unauthenticated());
         return false;
       },
       (user) async {
         emit(Authenticated(user));
-
-        // Connect WebSocket
         final pubSubToken = user.pubsubToken ?? await storage.getPubSubToken();
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         if (pubSubToken != null) {
-          ws.connect(
+          await ws.connect(
             pubSubToken: pubSubToken,
             accountId: user.accountId,
             userId: user.id,
           );
         }
-
-        // Register FCM device token
-        PushNotificationService.registerDeviceToken();
-
-        // Refresh profile silently
-        authRepo.getProfile().then((profileResult) {
-          profileResult.fold((_) {}, (refreshed) {
-            emit(Authenticated(refreshed));
-          });
-        });
-
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
+        unawaited(PushNotificationService.registerDeviceToken());
+        unawaited(_refreshProfileForGeneration(generation));
         return true;
       },
     );
+  }
+
+  Future<void> _refreshProfileForGeneration(int generation) async {
+    try {
+      final result = await authRepo.getProfile();
+      if (!_authRequests.isCurrent(generation) || isClosed) return;
+      result.fold((_) {}, (refreshed) {
+        if (_authRequests.isCurrent(generation) && !isClosed) {
+          emit(Authenticated(refreshed));
+        }
+      });
+    } catch (_) {}
   }
 
   Future<bool> login({
@@ -70,15 +77,18 @@ class AuthCubit extends Cubit<AuthState> {
     required String password,
     String? baseUrl,
   }) async {
+    final generation = _authRequests.begin();
     emit(const AuthLoading());
     final result = await authRepo.signIn(
       email: email,
       password: password,
       baseUrl: baseUrl,
     );
+    if (!_authRequests.isCurrent(generation) || isClosed) return false;
 
     return result.fold(
       (failure) {
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         emit(AuthError(failure.message));
         return false;
       },
@@ -87,11 +97,13 @@ class AuthCubit extends Cubit<AuthState> {
           sl<IConversationRepository>().clearCache();
         }
         await storage.saveActiveAccountId(user.accountId);
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         emit(Authenticated(user));
 
         final pubSubToken = user.pubsubToken ?? await storage.getPubSubToken();
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         if (pubSubToken != null) {
-          ws.connect(
+          await ws.connect(
             pubSubToken: pubSubToken,
             accountId: user.accountId,
             userId: user.id,
@@ -99,7 +111,7 @@ class AuthCubit extends Cubit<AuthState> {
         }
 
         // Register FCM device token
-        PushNotificationService.registerDeviceToken();
+        unawaited(PushNotificationService.registerDeviceToken());
 
         return true;
       },
@@ -107,11 +119,14 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<bool> loginWithGoogle(String idToken) async {
+    final generation = _authRequests.begin();
     emit(const AuthLoading());
     final result = await authRepo.signInWithGoogle(idToken);
+    if (!_authRequests.isCurrent(generation) || isClosed) return false;
 
     return result.fold(
       (failure) {
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         emit(AuthError(failure.message));
         return false;
       },
@@ -120,11 +135,13 @@ class AuthCubit extends Cubit<AuthState> {
           sl<IConversationRepository>().clearCache();
         }
         await storage.saveActiveAccountId(user.accountId);
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         emit(Authenticated(user));
 
         final pubSubToken = user.pubsubToken ?? await storage.getPubSubToken();
+        if (!_authRequests.isCurrent(generation) || isClosed) return false;
         if (pubSubToken != null) {
-          ws.connect(
+          await ws.connect(
             pubSubToken: pubSubToken,
             accountId: user.accountId,
             userId: user.id,
@@ -132,7 +149,7 @@ class AuthCubit extends Cubit<AuthState> {
         }
 
         // Register FCM device token
-        PushNotificationService.registerDeviceToken();
+        unawaited(PushNotificationService.registerDeviceToken());
 
         return true;
       },
@@ -140,46 +157,74 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> switchAccount(int accountId) async {
+    final generation = _authRequests.begin();
+    final next = _accountSwitchQueue.then(
+      (_) => _switchAccount(accountId, generation),
+    );
+    _accountSwitchQueue = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _switchAccount(int accountId, int generation) async {
+    if (!_authRequests.isCurrent(generation) || isClosed) return;
     final currentAccounts = currentUser?.accounts ?? [];
     await storage.saveActiveAccountId(accountId);
+    if (!_authRequests.isCurrent(generation) || isClosed) return;
     if (sl.isRegistered<IConversationRepository>()) {
       sl<IConversationRepository>().clearCache();
     }
 
     final result = await authRepo.setActiveAccount(accountId);
+    if (!_authRequests.isCurrent(generation) || isClosed) return;
     await result.fold(
       (failure) async {
-        if (currentUser != null) {
-          emit(Authenticated(currentUser!.copyWith(accountId: accountId)));
+        final user = currentUser;
+        if (user != null && _authRequests.isCurrent(generation) && !isClosed) {
+          final switchedUser = user.copyWith(accountId: accountId);
+          emit(Authenticated(switchedUser));
+          await _syncWebSocket(switchedUser, generation);
         }
       },
       (_) async {
         final profileResult = await authRepo.getProfile();
+        if (!_authRequests.isCurrent(generation) || isClosed) return;
         await profileResult.fold(
           (_) async {
-            if (currentUser != null) {
-              emit(Authenticated(currentUser!.copyWith(accountId: accountId)));
+            final user = currentUser;
+            if (user != null &&
+                _authRequests.isCurrent(generation) &&
+                !isClosed) {
+              final switchedUser = user.copyWith(accountId: accountId);
+              emit(Authenticated(switchedUser));
+              await _syncWebSocket(switchedUser, generation);
             }
           },
           (refreshed) async {
-            final finalUser = (refreshed.accounts.isEmpty && currentAccounts.isNotEmpty
-                ? refreshed.copyWith(accounts: currentAccounts)
-                : refreshed).copyWith(accountId: accountId);
+            final finalUser =
+                (refreshed.accounts.isEmpty && currentAccounts.isNotEmpty
+                        ? refreshed.copyWith(accounts: currentAccounts)
+                        : refreshed)
+                    .copyWith(accountId: accountId);
+            if (!_authRequests.isCurrent(generation) || isClosed) return;
             emit(Authenticated(finalUser));
-
-            final pubSubToken = finalUser.pubsubToken ?? await storage.getPubSubToken();
-            if (pubSubToken != null) {
-              ws.disconnect();
-              ws.connect(
-                pubSubToken: pubSubToken,
-                accountId: finalUser.accountId,
-                userId: finalUser.id,
-              );
-            }
+            await _syncWebSocket(finalUser, generation);
           },
         );
       },
     );
+  }
+
+  Future<void> _syncWebSocket(User user, int generation) async {
+    final pubSubToken = user.pubsubToken ?? await storage.getPubSubToken();
+    if (!_authRequests.isCurrent(generation) || isClosed) return;
+    ws.disconnect();
+    if (pubSubToken != null) {
+      await ws.connect(
+        pubSubToken: pubSubToken,
+        accountId: user.accountId,
+        userId: user.id,
+      );
+    }
   }
 
   Future<Either<Failure, User>> updateProfile({
@@ -193,13 +238,10 @@ class AuthCubit extends Cubit<AuthState> {
       email: email,
     );
 
-    return result.fold(
-      (failure) => Left(failure),
-      (updatedUser) {
-        emit(Authenticated(updatedUser));
-        return Right(updatedUser);
-      },
-    );
+    return result.fold((failure) => Left(failure), (updatedUser) {
+      emit(Authenticated(updatedUser));
+      return Right(updatedUser);
+    });
   }
 
   Future<Either<Failure, void>> updateAvailability(
@@ -214,7 +256,9 @@ class AuthCubit extends Cubit<AuthState> {
     final apiStatus = isBreak ? 'break' : availability;
 
     final breakEndsAt = (isBreak && breakDurationMinutes != null)
-        ? DateTime.now().add(Duration(minutes: breakDurationMinutes.clamp(1, 120)))
+        ? DateTime.now().add(
+            Duration(minutes: breakDurationMinutes.clamp(1, 120)),
+          )
         : null;
 
     final updatedAccounts = current.accounts.map((a) {
@@ -291,12 +335,13 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> logout() async {
+    _authRequests.invalidate();
     ws.disconnect(clearSession: true);
-    await PushNotificationService.unregisterDeviceToken();
+    emit(const Unauthenticated());
+    unawaited(PushNotificationService.unregisterDeviceToken());
     await authRepo.signOut();
     if (sl.isRegistered<IConversationRepository>()) {
       sl<IConversationRepository>().clearCache();
     }
-    emit(const Unauthenticated());
   }
 }

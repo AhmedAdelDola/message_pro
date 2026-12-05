@@ -58,6 +58,8 @@ class MockConversationRepository implements IConversationRepository {
     int? assigneeAgentBotId,
     int? lifecycleStageId,
     int page = 1,
+    String sortBy = 'last_activity_at_desc',
+    bool unrepliedOnly = false,
   }) async => const Right([]);
 
   @override

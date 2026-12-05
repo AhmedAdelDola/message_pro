@@ -310,8 +310,8 @@ class ChatComposerState extends State<ChatComposer> {
       SnackBar(
         content: Text(
           isArabic
-              ? 'الحد الأقصى للإرسال هو 5 ملفات أو صور في المرة الواحدة'
-              : 'Maximum 5 files or images allowed per message',
+              ? 'الحد الأقصى للإرسال هو $maxAttachmentsLimit ملفات أو صور في المرة الواحدة'
+              : 'Maximum $maxAttachmentsLimit files or images allowed per message',
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -325,8 +325,8 @@ class ChatComposerState extends State<ChatComposer> {
       SnackBar(
         content: Text(
           isArabic
-              ? 'تم إضافة أول $addedCount فقط للوصول للحد الأقصى (5 ملفات)'
-              : 'Only first $addedCount items added to reach limit (5 max)',
+              ? 'تم إضافة أول $addedCount فقط للوصول للحد الأقصى ($maxAttachmentsLimit ملفات)'
+              : 'Only first $addedCount items added to reach limit ($maxAttachmentsLimit max)',
         ),
         behavior: SnackBarBehavior.floating,
       ),
@@ -342,6 +342,8 @@ class ChatComposerState extends State<ChatComposer> {
 
     try {
       final pickedList = await _picker.pickMultipleMedia(
+        maxWidth: 1920,
+        maxHeight: 1920,
         imageQuality: 80,
         limit: remaining,
       );
@@ -360,6 +362,8 @@ class ChatComposerState extends State<ChatComposer> {
     } catch (_) {
       try {
         final images = await _picker.pickMultiImage(
+          maxWidth: 1920,
+          maxHeight: 1920,
           imageQuality: 80,
           limit: remaining,
         );
@@ -381,7 +385,12 @@ class ChatComposerState extends State<ChatComposer> {
       _showLimitReachedNotice();
       return;
     }
-    final picked = await _picker.pickImage(source: source, imageQuality: 80);
+    final picked = await _picker.pickImage(
+      source: source,
+      maxWidth: 1920,
+      maxHeight: 1920,
+      imageQuality: 80,
+    );
     if (picked != null) {
       setState(() {
         if (!_attachedPaths.contains(picked.path))

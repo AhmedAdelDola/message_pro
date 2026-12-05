@@ -35,15 +35,15 @@ class ChatScheduledBannerItem extends ChatListItem {
   final DateTime _anchorTime;
 
   ChatScheduledBannerItem(this.scheduledMessages)
-      : _anchorTime = scheduledMessages
-            .map((s) => s.createdAt)
-            .reduce((a, b) => a.isAfter(b) ? a : b);
+    : _anchorTime = scheduledMessages
+          .map((s) => s.createdAt)
+          .reduce((a, b) => a.isAfter(b) ? a : b);
 
   @override
   DateTime get createdAt => _anchorTime;
 }
 
-class ChatMessageList extends StatelessWidget {
+class ChatMessageList extends StatefulWidget {
   final List<Message> messages;
   final ScrollController scrollController;
   final int? highlightedMessageId;
@@ -83,11 +83,15 @@ class ChatMessageList extends StatelessWidget {
     this.onCancelScheduled,
   });
 
+  @override
+  State<ChatMessageList> createState() => _ChatMessageListState();
+
   static bool? _parseAssignmentActivity(Message msg) {
     if (!msg.isActivity) return null;
     final c = (msg.content ?? '').toLowerCase();
     if (c.contains('assigning ai agent') ||
-        ((c.contains('assigned this contact to') || c.contains('assigned to')) &&
+        ((c.contains('assigned this contact to') ||
+                c.contains('assigned to')) &&
             (c.contains('agent') || c.contains('bot') || c.contains('🤖')))) {
       return true;
     }
@@ -104,12 +108,15 @@ class ChatMessageList extends StatelessWidget {
     List<Message> messages,
     Conversation conversation,
   ) {
-    final hasAssignmentActivity = messages.any((m) => _parseAssignmentActivity(m) != null);
+    final hasAssignmentActivity = messages.any(
+      (m) => _parseAssignmentActivity(m) != null,
+    );
     bool aiActive = !hasAssignmentActivity && conversation.isAiAgentHandling;
     final result = <int>{};
 
     for (final msg in messages) {
-      if (msg.isActivity && !(msg.referral != null && msg.referral!.hasContent)) {
+      if (msg.isActivity &&
+          !(msg.referral != null && msg.referral!.hasContent)) {
         final assignedToAi = _parseAssignmentActivity(msg);
         if (assignedToAi != null) {
           aiActive = assignedToAi;
@@ -181,19 +188,42 @@ class ChatMessageList extends StatelessWidget {
     return msg.attachments.isNotEmpty &&
         msg.attachments.every(BubbleAttachmentsView.isImageAttachment);
   }
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final aiFallbackIds = _computeAiFallbackMessageIds(messages, conversation);
+class _ChatMessageListState extends State<ChatMessageList> {
+  List<Message>? _cachedMessages;
+  List<ScheduledMessage>? _cachedScheduledMessages;
+  bool? _cachedConversationAiState;
+  List<ChatListItem> _cachedListItems = const [];
+  Map<int, Message> _cachedMessageById = const {};
+  List<ChatListItem> _cachedReversedItems = const [];
+
+  void _refreshDerivedData() {
+    final messages = widget.messages;
+    final scheduledMessages = widget.scheduledMessages;
+    final aiHandling = widget.conversation.isAiAgentHandling;
+    if (identical(_cachedMessages, messages) &&
+        identical(_cachedScheduledMessages, scheduledMessages) &&
+        _cachedConversationAiState == aiHandling) {
+      return;
+    }
+
+    _cachedMessages = messages;
+    _cachedScheduledMessages = scheduledMessages;
+    _cachedConversationAiState = aiHandling;
+    final aiFallbackIds = ChatMessageList._computeAiFallbackMessageIds(
+      messages,
+      widget.conversation,
+    );
     final listItems = <ChatListItem>[];
     int idx = 0;
     while (idx < messages.length) {
       final msg = messages[idx];
-      if (msg.isActivity && !(msg.referral != null && msg.referral!.hasContent)) {
+      if (msg.isActivity &&
+          !(msg.referral != null && msg.referral!.hasContent)) {
         final group = <Message>[msg];
         int j = idx + 1;
-        while (j < messages.length &&
-            rawActivityMatches(messages[j], msg)) {
+        while (j < messages.length && rawActivityMatches(messages[j], msg)) {
           group.add(messages[j]);
           j++;
         }
@@ -208,14 +238,15 @@ class ChatMessageList extends StatelessWidget {
         msg,
         isAiFallback: aiFallbackIds.contains(msg.id),
       );
-
-      if (_isGroupableImageOnlyMessage(msg)) {
+      if (ChatMessageList._isGroupableImageOnlyMessage(msg)) {
         final albumMsgs = <Message>[msg];
-        final combinedAttachments = List<MessageAttachment>.from(msg.attachments);
+        final combinedAttachments = List<MessageAttachment>.from(
+          msg.attachments,
+        );
         int j = idx + 1;
         while (j < messages.length) {
           final nextMsg = messages[j];
-          if (!_isGroupableImageOnlyMessage(nextMsg)) break;
+          if (!ChatMessageList._isGroupableImageOnlyMessage(nextMsg)) break;
           if (nextMsg.private != msg.private) break;
           if (combinedAttachments.length + nextMsg.attachments.length > 10) {
             break;
@@ -228,7 +259,7 @@ class ChatMessageList extends StatelessWidget {
             nextMsg,
             isAiFallback: aiFallbackIds.contains(nextMsg.id),
           );
-          if (!_isSameSenderGroup(firstItem, nextItem)) break;
+          if (!ChatMessageList._isSameSenderGroup(firstItem, nextItem)) break;
           albumMsgs.add(nextMsg);
           combinedAttachments.addAll(nextMsg.attachments);
           j++;
@@ -248,7 +279,6 @@ class ChatMessageList extends StatelessWidget {
           continue;
         }
       }
-
       listItems.add(firstItem);
       idx++;
     }
@@ -265,30 +295,35 @@ class ChatMessageList extends StatelessWidget {
       }
     }
 
-    onItemsCalculated?.call(listItems);
+    _cachedListItems = listItems;
+    _cachedReversedItems = listItems.reversed.toList(growable: false);
+    _cachedMessageById = {for (final message in messages) message.id: message};
+    widget.onItemsCalculated?.call(listItems);
+  }
 
-    // O(1) lookup map for quoted replies instead of O(N) scan per item
-    final messageById = <int, Message>{
-      for (final m in messages) m.id: m,
-    };
-
-    // Reversed list items: index 0 is the newest message (bottom),
-    // and the last index is the oldest message (top).
-    final reversedItems = listItems.reversed.toList();
+  @override
+  Widget build(BuildContext context) {
+    _refreshDerivedData();
+    final listItems = _cachedListItems;
+    final messageById = _cachedMessageById;
+    final reversedItems = _cachedReversedItems;
 
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: widget.onRefresh,
       child: ListView.builder(
-        key: PageStorageKey('chat_msgs_${conversation.id}'),
-        controller: scrollController,
+        key: PageStorageKey('chat_msgs_${widget.conversation.id}'),
+        controller: widget.scrollController,
         reverse: true,
         padding: EdgeInsets.symmetric(vertical: 12.h),
         itemCount: reversedItems.length,
         itemBuilder: (context, index) {
           final item = reversedItems[index];
-          final nextItem = index < reversedItems.length - 1 ? reversedItems[index + 1] : null;
+          final nextItem = index < reversedItems.length - 1
+              ? reversedItems[index + 1]
+              : null;
           // In reverse list, the chronologically previous item is nextItem (higher index = older)
-          final showDateHeader = nextItem == null ||
+          final showDateHeader =
+              nextItem == null ||
               nextItem.createdAt.day != item.createdAt.day ||
               nextItem.createdAt.month != item.createdAt.month;
 
@@ -298,12 +333,14 @@ class ChatMessageList extends StatelessWidget {
                 'scheduled_banner_${item.scheduledMessages.length}_${item.scheduledMessages.first.id}',
               ),
               scheduledMessages: item.scheduledMessages,
-              onReschedule: onRescheduleScheduled ?? (_) async {},
-              onCancel: onCancelScheduled ?? (_) async {},
+              onReschedule: widget.onRescheduleScheduled ?? (_) async {},
+              onCancel: widget.onCancelScheduled ?? (_) async {},
             );
           } else if (item is ChatActivityGroupItem) {
             return WorkflowStepsGroupWidget(
-              key: ValueKey('activity_group_${item.messages.first.id}_${item.messages.length}'),
+              key: ValueKey(
+                'activity_group_${item.messages.first.id}_${item.messages.length}',
+              ),
               messages: item.messages,
               showDateHeader: showDateHeader,
             );
@@ -311,34 +348,39 @@ class ChatMessageList extends StatelessWidget {
             final msg = item.message;
             final prevChronoItem = nextItem;
             final nextChronoItem = index > 0 ? reversedItems[index - 1] : null;
-            final isGroupedWithPrev = prevChronoItem is ChatSingleMessageItem &&
-                _isSameSenderGroup(prevChronoItem, item);
-            final isGroupedWithNext = nextChronoItem is ChatSingleMessageItem &&
-                _isSameSenderGroup(item, nextChronoItem);
+            final isGroupedWithPrev =
+                prevChronoItem is ChatSingleMessageItem &&
+                ChatMessageList._isSameSenderGroup(prevChronoItem, item);
+            final isGroupedWithNext =
+                nextChronoItem is ChatSingleMessageItem &&
+                ChatMessageList._isSameSenderGroup(item, nextChronoItem);
 
-            final quotedMsg =
-                msg.inReplyToId != null ? messageById[msg.inReplyToId] : null;
+            final quotedMsg = msg.inReplyToId != null
+                ? messageById[msg.inReplyToId]
+                : null;
             return MessageBubble(
               key: ValueKey('msg_${msg.id}'),
               message: msg,
-              isHighlighted: msg.id == highlightedMessageId,
+              isHighlighted: msg.id == widget.highlightedMessageId,
               isAiFallback: item.isAiFallback,
               showSenderBadge: !isGroupedWithNext,
               isGroupedWithPrev: isGroupedWithPrev,
               isGroupedWithNext: isGroupedWithNext,
-              channel: conversation.channelType,
-              currentUser: currentUser,
-              contactName: msg.senderName ?? conversation.contact.name,
-              contactThumbnail: msg.senderAvatar ?? conversation.contact.avatarUrl,
+              channel: widget.conversation.channelType,
+              currentUser: widget.currentUser,
+              contactName: msg.senderName ?? widget.conversation.contact.name,
+              contactThumbnail:
+                  msg.senderAvatar ?? widget.conversation.contact.avatarUrl,
               showDateHeader: showDateHeader,
-              onRetry: () => onRetry(msg),
+              onRetry: () => widget.onRetry(msg),
               repliedMessage: quotedMsg,
-              onReply: onReply,
-              onScrollToMessage: (id) => onScrollToMessage(id, listItems),
-              onEditMessage: onEditMessage,
-              onDeleteMessage: onDeleteMessage,
-              onReact: onReact,
-              onViewReactions: onViewReactions,
+              onReply: widget.onReply,
+              onScrollToMessage: (id) =>
+                  widget.onScrollToMessage(id, listItems),
+              onEditMessage: widget.onEditMessage,
+              onDeleteMessage: widget.onDeleteMessage,
+              onReact: widget.onReact,
+              onViewReactions: widget.onViewReactions,
             );
           }
           return const SizedBox.shrink();
