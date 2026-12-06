@@ -9,6 +9,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
+import '../../../../core/services/app_diagnostics_service.dart';
 import '../../../../data/models/message_template_registry.dart';
 import '../../../../data/models/user.dart';
 import '../../../../data/models/message.dart';
@@ -94,6 +95,7 @@ class ChatComposerState extends State<ChatComposer> {
   bool _isAttachingSnippet = false;
   bool _showEmojiPanel = false;
   bool _isSuggestingReply = false;
+  bool _hasLoggedDraftInput = false;
   String? _pendingScheduleRequestId;
   String? _pendingScheduleSignature;
 
@@ -119,12 +121,16 @@ class ChatComposerState extends State<ChatComposer> {
   @override
   void initState() {
     super.initState();
-    _audioRecorder = AudioRecorder();
     _controller.addListener(_onTextChanged);
     _focusNode.addListener(_onFocusChanged);
   }
 
   void _onFocusChanged() {
+    AppDiagnosticsService.log(
+      _focusNode.hasFocus
+          ? 'chat.composer.focus_gained'
+          : 'chat.composer.focus_lost',
+    );
     if (_focusNode.hasFocus && _showEmojiPanel) {
       setState(() => _showEmojiPanel = false);
     }
@@ -143,6 +149,12 @@ class ChatComposerState extends State<ChatComposer> {
 
   void _onTextChanged() {
     final text = _controller.text;
+    if (text.isEmpty) {
+      _hasLoggedDraftInput = false;
+    } else if (!_hasLoggedDraftInput) {
+      _hasLoggedDraftInput = true;
+      AppDiagnosticsService.log('chat.composer.draft_started');
+    }
     final selection = _controller.selection;
 
     if (!selection.isValid || selection.baseOffset < 0) {
@@ -558,6 +570,10 @@ class ChatComposerState extends State<ChatComposer> {
   Future<void> _startRecording() async {
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     try {
+      AppDiagnosticsService.log('chat.composer.recording_requested');
+      // AudioRecorder creates a native MethodChannel session in its constructor.
+      // Keep that work out of the normal text-composition path; create it only
+      // after the user explicitly starts a recording.
       _audioRecorder ??= AudioRecorder();
       final hasPermission = await _audioRecorder!.hasPermission();
       if (!hasPermission) {
@@ -839,6 +855,7 @@ class ChatComposerState extends State<ChatComposer> {
 
     _isSubmitting = true;
     try {
+      AppDiagnosticsService.log('chat.composer.send_started');
       final pathsToSend = _attachedPaths.isNotEmpty
           ? List<String>.from(_attachedPaths.take(maxAttachmentsLimit))
           : null;

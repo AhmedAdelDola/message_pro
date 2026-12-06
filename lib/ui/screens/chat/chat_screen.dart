@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/di/injection_container.dart';
 import '../../../core/storage/secure_storage_service.dart';
+import '../../../core/services/app_diagnostics_service.dart';
 import '../../../data/models/conversation.dart';
 import '../../../data/models/contact.dart';
 import '../../../data/models/message.dart';
@@ -143,6 +144,7 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
   @override
   void initState() {
     super.initState();
+    AppDiagnosticsService.log('chat.screen.opened');
     WidgetsBinding.instance.addObserver(this);
     _status = widget.conversation.status;
     _isMuted = widget.conversation.muted;

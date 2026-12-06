@@ -27,6 +27,8 @@ class ConversationCubit extends Cubit<ConversationState> {
   final Stopwatch renderStopwatch = Stopwatch();
   final RequestGeneration _conversationRequests = RequestGeneration();
   late final ConversationRealtimeHandler _realtimeHandler;
+  late final Future<void> _initializationFuture;
+  int? _initializedWorkspaceId;
 
   static const Duration _realtimeBatchWindow = Duration(milliseconds: 80);
   final Map<int, Conversation> _pendingConvUpdates = {};
@@ -42,7 +44,7 @@ class ConversationCubit extends Cubit<ConversationState> {
   }) : _storage = storage ?? SecureStorageService(),
        super(const ConversationState()) {
     _realtimeHandler = ConversationRealtimeHandler(ws: ws, storage: _storage);
-    _init();
+    _initializationFuture = _init();
   }
 
   @override
@@ -60,9 +62,12 @@ class ConversationCubit extends Cubit<ConversationState> {
       _realtimeHandler.activeAccountId = activeId;
     } catch (_) {}
     _listenToRealtime();
-    loadAuxiliaryData();
-    loadFilterOptions();
-    loadConversations();
+    await Future.wait([
+      loadAuxiliaryData(),
+      loadFilterOptions(),
+      loadConversations(),
+    ]);
+    _initializedWorkspaceId = _realtimeHandler.activeAccountId;
   }
 
   void _listenToRealtime() {
@@ -612,6 +617,11 @@ class ConversationCubit extends Cubit<ConversationState> {
   int? _switchingAccountId;
 
   Future<void> onWorkspaceSwitched(int newAccountId) async {
+    await _initializationFuture;
+    if (_initializedWorkspaceId == newAccountId &&
+        _realtimeHandler.activeAccountId == newAccountId) {
+      return;
+    }
     if (_switchingAccountId == newAccountId) return;
     if (_realtimeHandler.activeAccountId == newAccountId &&
         state.conversations.isNotEmpty) {
