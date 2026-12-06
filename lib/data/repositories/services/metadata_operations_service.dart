@@ -326,11 +326,15 @@ class MetadataOperationsService implements IMetadataOperations {
   final Map<String, DateTime> _lastAgentsFetchTime = {};
 
   @override
-  Future<Either<Failure, List<User>>> fetchAssignableAgents({int? inboxId, List<int>? inboxIds}) async {
+  Future<Either<Failure, List<User>>> fetchAssignableAgents({
+    int? inboxId,
+    List<int>? inboxIds,
+    bool forceRefresh = false,
+  }) async {
     final activeAccId = await _storage.getActiveAccountId();
     final cacheKey = 'acc_${activeAccId}_inbox_$inboxId';
 
-    if (activeAccId != null && activeAccId > 0) {
+    if (!forceRefresh && activeAccId != null && activeAccId > 0) {
       final local = LocalCacheService().getCachedAgents(activeAccId, inboxId: inboxId);
       if (local.isNotEmpty) {
         // Only trigger background revalidate if more than 3 minutes passed
@@ -374,15 +378,18 @@ class MetadataOperationsService implements IMetadataOperations {
       } else {
         listData = [];
       }
-      if (activeAccId != null && activeAccId > 0 && listData.isNotEmpty) {
-        LocalCacheService().saveAgents(activeAccId, listData, inboxId: inboxId);
+      if (activeAccId != null && activeAccId > 0) {
+        await LocalCacheService().saveAgents(activeAccId, listData, inboxId: inboxId);
       }
       final agents = listData
           .whereType<Map>()
           .map((item) => User.fromJson(Map<String, dynamic>.from(item)))
           .toList();
       return Right(agents);
-    } catch (_) {
+    } catch (error) {
+      if (forceRefresh) {
+        return Left(ServerFailure(error.toString()));
+      }
       return fetchAgents();
     }
   }
@@ -402,9 +409,14 @@ class MetadataOperationsService implements IMetadataOperations {
       }
       final response = await _api.get(path);
       final data = response.data;
-      final List listData = data is List ? data : (data is Map && data['payload'] is List ? data['payload'] : []);
-      if (listData.isNotEmpty) {
-        LocalCacheService().saveAgents(activeAccId, listData, inboxId: inboxId);
+      final List listData = data is List
+          ? data
+          : (data is Map && data['payload'] is List
+              ? data['payload']
+              : (data is Map && data['data'] is List ? data['data'] : []));
+      final statusCode = response.statusCode;
+      if (listData.isNotEmpty || (statusCode != null && statusCode >= 200 && statusCode < 300)) {
+        await LocalCacheService().saveAgents(activeAccId, listData, inboxId: inboxId);
       }
     } catch (_) {}
   }

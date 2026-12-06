@@ -344,8 +344,15 @@ class ConversationRepository implements IConversationRepository {
   Future<Either<Failure, List<User>>> fetchAgents() => _metadataOps.fetchAgents();
 
   @override
-  Future<Either<Failure, List<User>>> fetchAssignableAgents({int? inboxId, List<int>? inboxIds}) =>
-      _metadataOps.fetchAssignableAgents(inboxId: inboxId, inboxIds: inboxIds);
+  Future<Either<Failure, List<User>>> fetchAssignableAgents({
+    int? inboxId,
+    List<int>? inboxIds,
+    bool forceRefresh = false,
+  }) => _metadataOps.fetchAssignableAgents(
+    inboxId: inboxId,
+    inboxIds: inboxIds,
+    forceRefresh: forceRefresh,
+  );
 
   @override
   Future<Either<Failure, List<Map<String, String>>>> fetchCannedResponses() =>

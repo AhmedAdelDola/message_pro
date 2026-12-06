@@ -56,6 +56,7 @@ class _DelayedConversationRepository implements IConversationRepository {
   Future<Either<Failure, List<User>>> fetchAssignableAgents({
     int? inboxId,
     List<int>? inboxIds,
+    bool forceRefresh = false,
   }) async => const Right([]);
 
   @override

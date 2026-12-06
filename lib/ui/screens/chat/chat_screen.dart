@@ -672,12 +672,31 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
       builder: (ctx) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
-            // Background revalidate ONCE for fresh agents
+            // Refresh the inbox-specific list so cached users cannot hide new assignees.
             if (!hasFetchedFresh) {
               hasFetchedFresh = true;
-              convCubit.repo.fetchAssignableAgents(inboxId: widget.conversation.inboxId).then((freshRes) {
-                freshRes.fold((_) {}, (freshList) {
-                  if (freshList.isNotEmpty && sheetContext.mounted) {
+              convCubit.repo
+                  .fetchAssignableAgents(
+                    inboxId: widget.conversation.inboxId,
+                    forceRefresh: true,
+                  )
+                  .then((freshRes) {
+                freshRes.fold((_) {
+                  if (sheetContext.mounted) {
+                    final isArabic = Localizations.localeOf(sheetContext).languageCode == 'ar';
+                    ScaffoldMessenger.of(sheetContext).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isArabic
+                              ? 'تعذر تحديث قائمة المسؤولين'
+                              : 'Could not refresh the assignee list',
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                }, (freshList) {
+                  if (sheetContext.mounted) {
                     setSheetState(() {
                       agents = freshList;
                     });

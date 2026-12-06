@@ -71,7 +71,7 @@ class MockConversationRepository implements IConversationRepository {
   @override
   Future<Either<Failure, List<User>>> fetchAgents() async => const Right([]);
   @override
-  Future<Either<Failure, List<User>>> fetchAssignableAgents({int? inboxId, List<int>? inboxIds}) async => const Right([]);
+  Future<Either<Failure, List<User>>> fetchAssignableAgents({int? inboxId, List<int>? inboxIds, bool forceRefresh = false}) async => const Right([]);
   @override
   Future<Either<Failure, List<LifecycleStage>>> fetchLifecycleStages() async => const Right([]);
   @override
