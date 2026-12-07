@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import '../../../../../core/constants/app_colors.dart';
+import '../../../../../core/utils/snooze_timestamp.dart';
 
 class SnoozeOptionsSheet extends StatelessWidget {
   final String status;
@@ -21,13 +23,21 @@ class SnoozeOptionsSheet extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: isDark ? AppColors.darkCard : AppColors.lightCard,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
       ),
-      builder: (_) => SnoozeOptionsSheet(
-        status: status,
-        onSnoozeSelected: onSnoozeSelected,
+      builder: (sheetContext) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(sheetContext).size.height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          child: SnoozeOptionsSheet(
+            status: status,
+            onSnoozeSelected: onSnoozeSelected,
+          ),
+        ),
       ),
     );
   }
@@ -51,9 +61,10 @@ class SnoozeOptionsSheet extends StatelessWidget {
           const Divider(height: 1),
           if (status == 'snoozed')
             ListTile(
-              leading: const Icon(
-                Icons.alarm_off_rounded,
-                color: Color(0xFFFA8900),
+              leading: HugeIcon(
+                icon: HugeIcons.strokeRoundedAlarmClockOff,
+                color: const Color(0xFFFA8900),
+                size: 22.w,
               ),
               title: Text(isArabic ? 'إلغاء التأجيل (Unsnooze)' : 'Unsnooze'),
               subtitle: Text(
@@ -67,7 +78,11 @@ class SnoozeOptionsSheet extends StatelessWidget {
               },
             ),
           ListTile(
-            leading: const Icon(Icons.reply_rounded, color: AppColors.primary),
+            leading: HugeIcon(
+              icon: HugeIcons.strokeRoundedMessage01,
+              color: AppColors.primary,
+              size: 22.w,
+            ),
             title: Text(isArabic ? 'حتى الرد القادم' : 'Until next reply'),
             subtitle: Text(
               isArabic
@@ -80,7 +95,11 @@ class SnoozeOptionsSheet extends StatelessWidget {
             },
           ),
           ListTile(
-            leading: const Icon(Icons.today_rounded, color: Color(0xFF10B981)),
+            leading: HugeIcon(
+              icon: HugeIcons.strokeRoundedCalendarClock,
+              color: const Color(0xFF10B981),
+              size: 22.w,
+            ),
             title: Text(isArabic ? 'حتى الغد 9:00 ص' : 'Tomorrow at 9:00 AM'),
             subtitle: Text(
               DateFormat('EEEE, d MMM - 9:00 AM').format(
@@ -100,13 +119,14 @@ class SnoozeOptionsSheet extends StatelessWidget {
                 0,
                 0,
               );
-              onSnoozeSelected(tomorrow9am.toUtc().toIso8601String());
+              onSnoozeSelected(snoozeTimestampSeconds(tomorrow9am));
             },
           ),
           ListTile(
-            leading: const Icon(
-              Icons.calendar_month_rounded,
-              color: Color(0xFF8B5CF6),
+            leading: HugeIcon(
+              icon: HugeIcons.strokeRoundedCalendar03,
+              color: const Color(0xFF8B5CF6),
+              size: 22.w,
             ),
             title: Text(isArabic ? 'الأسبوع القادم' : 'Next week'),
             subtitle: Text(
@@ -138,13 +158,14 @@ class SnoozeOptionsSheet extends StatelessWidget {
                 0,
                 0,
               );
-              onSnoozeSelected(nextWeekMonday9am.toUtc().toIso8601String());
+              onSnoozeSelected(snoozeTimestampSeconds(nextWeekMonday9am));
             },
           ),
           ListTile(
-            leading: const Icon(
-              Icons.edit_calendar_rounded,
+            leading: HugeIcon(
+              icon: HugeIcons.strokeRoundedCalendarAdd01,
               color: AppColors.primary,
+              size: 22.w,
             ),
             title: Text(isArabic ? 'تحديد تاريخ ووقت' : 'Choose date and time'),
             subtitle: Text(
@@ -200,6 +221,6 @@ class SnoozeOptionsSheet extends StatelessWidget {
     }
 
     Navigator.pop(context);
-    onSnoozeSelected(selected.toUtc().toIso8601String());
+    onSnoozeSelected(snoozeTimestampSeconds(selected));
   }
 }
