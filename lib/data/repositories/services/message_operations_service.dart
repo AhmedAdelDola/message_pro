@@ -1,5 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:dartz/dartz.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:path_provider/path_provider.dart';
 import '../../../core/error/failures.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/performance_service.dart';
@@ -126,11 +131,18 @@ class MessageOperationsService implements IMessageOperations {
         }
         final pathsToSend = attachmentPaths.take(10);
         for (final path in pathsToSend) {
-          final fileName = path.split(RegExp(r'[\\/]')).last;
+          final uploadPath = await _prepareAttachmentForUpload(path);
+          final fileName = uploadPath.split(RegExp(r'[\\/]')).last;
           formData.files.add(
             MapEntry(
               'attachments[]',
-              await MultipartFile.fromFile(path, filename: fileName),
+              await MultipartFile.fromFile(
+                uploadPath,
+                filename: fileName,
+                contentType:
+                    MultipartFile.lookupMediaType(fileName) ??
+                    DioMediaType('application', 'octet-stream'),
+              ),
             ),
           );
         }
@@ -178,6 +190,34 @@ class MessageOperationsService implements IMessageOperations {
     } catch (e) {
       return Left(ServerFailure(e.toString()));
     }
+  }
+
+  Future<String> _prepareAttachmentForUpload(String path) async {
+    final extension = path.split('.').last.toLowerCase();
+    if (extension != 'heic' && extension != 'heif') return path;
+
+    final bytes = await File(path).readAsBytes();
+    final jpegBytes = await FlutterImageCompress.compressWithList(
+      Uint8List.fromList(bytes),
+      minWidth: 1920,
+      minHeight: 1920,
+      quality: 85,
+      format: CompressFormat.jpeg,
+    );
+    if (jpegBytes.isEmpty) {
+      throw StateError('Unable to convert HEIC image to JPEG');
+    }
+
+    final tempDir = await getTemporaryDirectory();
+    final baseName = path
+        .split(RegExp(r'[\\/]'))
+        .last
+        .replaceFirst(RegExp(r'\.(heic|heif)$', caseSensitive: false), '');
+    final jpegFile = File(
+      '${tempDir.path}/${baseName}_${DateTime.now().microsecondsSinceEpoch}.jpg',
+    );
+    await jpegFile.writeAsBytes(jpegBytes, flush: true);
+    return jpegFile.path;
   }
 
   @override

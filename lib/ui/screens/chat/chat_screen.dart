@@ -74,6 +74,7 @@ class _ChatScreenContent extends StatefulWidget {
 class _ChatScreenContentState extends State<_ChatScreenContent>
     with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
+  final Map<int, GlobalKey> _messageKeys = {};
   final GlobalKey<ChatComposerState> _composerKey = GlobalKey<ChatComposerState>();
   late String _status;
   late bool _isMuted;
@@ -116,29 +117,59 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
     _composerKey.currentState?.focusInput();
   }
 
-  void _scrollToMessageById(int messageId, [List<dynamic>? items]) {
-    final listItems = items ?? _lastListItems;
-    if (!_scrollController.hasClients || listItems.isEmpty) return;
-    final reversed = listItems.reversed.toList();
-    for (int i = 0; i < reversed.length; i++) {
-      final item = reversed[i];
-      if (item is ChatSingleMessageItem && item.message.id == messageId) {
-        final targetOffset = (i / reversed.length) * _scrollController.position.maxScrollExtent;
-        _scrollController.animateTo(
-          targetOffset.clamp(0.0, _scrollController.position.maxScrollExtent),
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-        if (mounted) {
-          setState(() => _highlightedMessageId = messageId);
-          _highlightTimer?.cancel();
-          _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
-            if (mounted) setState(() => _highlightedMessageId = null);
-          });
-        }
-        break;
-      }
+  GlobalKey _messageKeyForId(int messageId) =>
+      _messageKeys.putIfAbsent(messageId, () => GlobalKey());
+
+  Future<void> _scrollToMessageById(
+    int messageId, [
+    List<dynamic>? items,
+  ]) async {
+    final chatCubit = context.read<ChatCubit>();
+    if (!await chatCubit.loadMessagesUntil(messageId) || !mounted) return;
+
+    await WidgetsBinding.instance.endOfFrame;
+    if (!_scrollController.hasClients || !mounted) return;
+
+    final targetKey = _messageKeyForId(messageId);
+    var targetContext = targetKey.currentContext;
+    if (targetContext == null) {
+      final listItems = _lastListItems.isNotEmpty
+          ? _lastListItems
+          : (items ?? const <dynamic>[]).whereType<ChatListItem>().toList();
+      final reversed = listItems.reversed.toList();
+      final targetIndex = reversed.indexWhere(
+        (item) => item is ChatSingleMessageItem && item.message.id == messageId,
+      );
+      if (targetIndex < 0 || reversed.isEmpty) return;
+
+      final position = _scrollController.position;
+      final targetOffset =
+          (targetIndex / reversed.length) * position.maxScrollExtent;
+      await _scrollController.animateTo(
+        targetOffset.clamp(0.0, position.maxScrollExtent),
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+      await WidgetsBinding.instance.endOfFrame;
     }
+
+    if (!mounted) return;
+    targetContext = targetKey.currentContext;
+    if (targetContext != null && targetContext.mounted) {
+      await Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+        alignment: 0.5,
+      );
+    }
+
+    if (!mounted) return;
+    setState(() => _highlightedMessageId = messageId);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _highlightedMessageId = null);
+    });
   }
 
   @override
@@ -226,6 +257,7 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _highlightTimer?.cancel();
+    _messageKeys.clear();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -1060,6 +1092,7 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
                             currentUser: context.read<AuthCubit>().currentUser,
                             onReply: _onReplyToMessage,
                             onScrollToMessage: _scrollToMessageById,
+                            messageKeyForId: _messageKeyForId,
                             onEditMessage: (m) => _showEditMessageDialog(context, m),
                             onDeleteMessage: (m) => _confirmAndDeleteMessage(context, m),
                             onReact: (m, emoji) => _onReactToMessage(m, emoji),

@@ -584,6 +584,33 @@ class ChatCubit extends Cubit<ChatState> {
     });
   }
 
+  Future<bool> loadMessagesUntil(int messageId) async {
+    if (state.messages.any((message) => message.id == messageId)) return true;
+
+    while (state.hasMoreMessages && !state.isLoadingOlder && !state.isLoading) {
+      final validMessages = state.messages.where((message) => message.id > 0);
+      if (validMessages.isEmpty) break;
+      final oldestId = validMessages
+          .map((message) => message.id)
+          .reduce((a, b) => a < b ? a : b);
+
+      // Message IDs are monotonic, so a target at or newer than the oldest
+      // loaded message won't be found by requesting another older page.
+      if (oldestId <= messageId) break;
+
+      await loadPreviousMessages();
+      if (state.messages.any((message) => message.id == messageId)) return true;
+
+      final currentOldestId = state.messages
+          .where((message) => message.id > 0)
+          .map((message) => message.id)
+          .reduce((a, b) => a < b ? a : b);
+      if (currentOldestId >= oldestId) break;
+    }
+
+    return loadTargetMessage(messageId);
+  }
+
   Future<void> loadCannedResponses() async {
     final result = await repo.fetchCannedResponses();
     result.fold((_) {}, (list) {

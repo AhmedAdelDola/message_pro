@@ -51,6 +51,7 @@ class ChatMessageList extends StatefulWidget {
   final User? currentUser;
   final ValueChanged<Message> onReply;
   final void Function(int messageId, [List<dynamic>? items]) onScrollToMessage;
+  final GlobalKey Function(int messageId)? messageKeyForId;
   final ValueChanged<Message> onEditMessage;
   final ValueChanged<Message>? onDeleteMessage;
   final void Function(Message message, String emoji) onReact;
@@ -71,6 +72,7 @@ class ChatMessageList extends StatefulWidget {
     required this.currentUser,
     required this.onReply,
     required this.onScrollToMessage,
+    this.messageKeyForId,
     required this.onEditMessage,
     this.onDeleteMessage,
     required this.onReact,
@@ -175,13 +177,17 @@ class ChatMessageList extends StatefulWidget {
     return nameA == nameB;
   }
 
-  static bool _isGroupableImageOnlyMessage(Message msg) {
+  static bool _isGroupableImageOnlyMessage(
+    Message msg, [
+    Set<int> repliedToIds = const {},
+  ]) {
     if (msg.isActivity ||
         msg.isDeleted ||
         msg.status == 'failed' ||
         msg.isTemplate ||
         msg.referral != null ||
-        msg.inReplyToId != null) {
+        msg.inReplyToId != null ||
+        repliedToIds.contains(msg.id)) {
       return false;
     }
     if ((msg.content ?? '').trim().isNotEmpty) return false;
@@ -215,6 +221,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
       messages,
       widget.conversation,
     );
+    final repliedToIds = messages
+        .map((message) => message.inReplyToId)
+        .whereType<int>()
+        .toSet();
     final listItems = <ChatListItem>[];
     int idx = 0;
     while (idx < messages.length) {
@@ -238,7 +248,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         msg,
         isAiFallback: aiFallbackIds.contains(msg.id),
       );
-      if (ChatMessageList._isGroupableImageOnlyMessage(msg)) {
+      if (ChatMessageList._isGroupableImageOnlyMessage(msg, repliedToIds)) {
         final albumMsgs = <Message>[msg];
         final combinedAttachments = List<MessageAttachment>.from(
           msg.attachments,
@@ -246,7 +256,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
         int j = idx + 1;
         while (j < messages.length) {
           final nextMsg = messages[j];
-          if (!ChatMessageList._isGroupableImageOnlyMessage(nextMsg)) break;
+          if (!ChatMessageList._isGroupableImageOnlyMessage(
+            nextMsg,
+            repliedToIds,
+          )) {
+            break;
+          }
           if (nextMsg.private != msg.private) break;
           if (combinedAttachments.length + nextMsg.attachments.length > 10) {
             break;
@@ -359,7 +374,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
                 ? messageById[msg.inReplyToId]
                 : null;
             return MessageBubble(
-              key: ValueKey('msg_${msg.id}'),
+              key:
+                  widget.messageKeyForId?.call(msg.id) ??
+                  ValueKey('msg_${msg.id}'),
               message: msg,
               isHighlighted: msg.id == widget.highlightedMessageId,
               isAiFallback: item.isAiFallback,

@@ -1,7 +1,7 @@
 name: message_pro
 description: "Message Pro - Smart Multi-Channel Customer Communication Platform"
 publish_to: 'none'
-version: 1.0.23+47
+version: 1.0.24+48
 environment:
   sdk: ^3.12.2
 
