@@ -1,8 +1,7 @@
 name: message_pro
 description: "Message Pro - Smart Multi-Channel Customer Communication Platform"
 publish_to: 'none'
-version: 1.0.22+46
-  
+version: 1.0.23+47
 environment:
   sdk: ^3.12.2
 
@@ -22,6 +21,7 @@ dependencies:
   uuid: ^4.5.1
   file_picker: ^8.1.7
   image_picker: ^1.1.2
+  flutter_image_compress: ^2.5.1
   url_launcher: ^6.3.1
   flutter_svg: ^2.0.17
   flutter_animate: ^4.5.2
