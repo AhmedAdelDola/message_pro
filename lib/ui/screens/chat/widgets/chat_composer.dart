@@ -414,12 +414,13 @@ class ChatComposerState extends State<ChatComposer> {
       }
       rethrow;
     }
-    if (picked != null) {
-      setState(() {
-        if (!_attachedPaths.contains(picked.path))
-          _attachedPaths.add(picked.path);
-      });
-    }
+    if (picked == null) return;
+    final path = picked.path;
+    setState(() {
+      if (!_attachedPaths.contains(path)) {
+        _attachedPaths.add(path);
+      }
+    });
   }
 
   Future<void> _pickFile() async {
