@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../../core/config/app_config.dart';
+import '../../core/utils/sanitize_utf16.dart';
 import 'message_template.dart';
 import 'message_template_registry.dart';
 import 'user.dart';
@@ -760,6 +761,7 @@ class Message {
       templateActionButtons.map((b) => b.text).toList();
 
   factory Message.fromJson(Map<String, dynamic> json) {
+    json = sanitizeJsonStrings(json) as Map<String, dynamic>;
     final rawSender = json['sender'];
     int? sId;
     String? sName;

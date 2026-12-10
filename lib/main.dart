@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -32,19 +33,42 @@ import 'logic/contacts/contacts_cubit.dart';
 import 'core/utils/app_bloc_observer.dart';
 import 'ui/screens/splash/splash_screen.dart';
 
+bool _isRecoverableOperationalError(Object error) {
+  if (error is SocketException || error is HttpException) return true;
+  final message = error.toString();
+  return message.contains('AndroidAudioError') ||
+      message.contains('MEDIA_ERROR_SERVER_DIED') ||
+      message.contains('camera_access_denied') ||
+      message.contains('HTTP request failed, statusCode:') ||
+      message.contains('NetworkImage') ||
+      message.contains('string is not well-formed UTF-16');
+}
+
+void _recordFlutterError(FlutterErrorDetails details) {
+  final error = details.exception;
+  unawaited(
+    FirebaseCrashlytics.instance.recordError(
+      error,
+      details.stack ?? StackTrace.current,
+      fatal: !_isRecoverableOperationalError(error),
+      reason: details.context?.toDescription(),
+    ),
+  );
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-    FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+    FlutterError.onError = _recordFlutterError;
     PlatformDispatcher.instance.onError = (error, stackTrace) {
       unawaited(
         FirebaseCrashlytics.instance.recordError(
           error,
           stackTrace,
-          fatal: true,
+          fatal: !_isRecoverableOperationalError(error),
         ),
       );
       return true;

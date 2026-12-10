@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/utils/sanitize_utf16.dart';
 
 class Contact {
   final int id;
@@ -84,6 +85,7 @@ class Contact {
   }
 
   factory Contact.fromJson(Map<String, dynamic> json) {
+    json = sanitizeJsonStrings(json) as Map<String, dynamic>;
     final rawName = (json['name'] ?? json['available_name'] ?? json['sender_name'])?.toString().trim();
     final rawPhone = (json['phone_number'] ??
             json['phone'] ??

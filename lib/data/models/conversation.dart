@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../core/utils/sanitize_utf16.dart';
 import 'contact.dart';
 import 'message.dart';
 import 'scheduled_message.dart';
@@ -229,6 +230,7 @@ class Conversation {
   }
 
   factory Conversation.fromJson(Map<String, dynamic> json) {
+    json = sanitizeJsonStrings(json) as Map<String, dynamic>;
     final rawId = json['id'] ??
         json['conversation_id'] ??
         json['display_id'] ??

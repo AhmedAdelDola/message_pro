@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../../../data/models/message.dart';
+import '../../../../widgets/avatar_widget.dart';
 import '../../../../widgets/channel_logo_widget.dart';
 
 class BubblePlatformBadge extends StatelessWidget {
@@ -168,9 +168,10 @@ class OutgoingSenderBadge extends StatelessWidget {
       final name = message.senderName?.trim();
       tooltipMsg = (name != null && name.isNotEmpty) ? name : 'موظف';
       if (message.senderAvatar != null && message.senderAvatar!.isNotEmpty) {
-        badgeContent = CircleAvatar(
-          radius: size / 2,
-          backgroundImage: CachedNetworkImageProvider(message.senderAvatar!),
+        badgeContent = AvatarWidget(
+          avatarUrl: message.senderAvatar,
+          name: name ?? 'A',
+          size: size,
         );
       } else {
         badgeContent = CircleAvatar(

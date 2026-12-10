@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
@@ -22,9 +23,7 @@ class AudioCacheService {
   /// Register active player and automatically pause previous player
   void setActivePlayer(AudioPlayer player) {
     if (_activePlayer != null && _activePlayer != player) {
-      try {
-        _activePlayer!.pause();
-      } catch (_) {}
+      unawaited(_activePlayer!.pause().catchError((_) {}));
     }
     _activePlayer = player;
   }

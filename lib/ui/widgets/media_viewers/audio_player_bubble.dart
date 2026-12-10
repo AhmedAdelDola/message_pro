@@ -102,6 +102,8 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
           }
         });
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      _handleAudioStreamError(player);
     });
 
     _durationSub = player.onDurationChanged.listen((dur) {
@@ -111,6 +113,8 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
           _isLoading = false;
         });
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      _handleAudioStreamError(player);
     });
 
     _positionSub = player.onPositionChanged.listen((pos) {
@@ -123,6 +127,8 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
           if (_isLoading) _isLoading = false;
         });
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      _handleAudioStreamError(player);
     });
 
     _completeSub = player.onPlayerComplete.listen((_) {
@@ -134,6 +140,18 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
         });
         AudioCacheService().clearActivePlayer(player);
       }
+    }, onError: (Object error, StackTrace stackTrace) {
+      _handleAudioStreamError(player);
+    });
+  }
+
+  void _handleAudioStreamError(AudioPlayer player) {
+    AudioCacheService().clearActivePlayer(player);
+    if (!mounted) return;
+    setState(() {
+      _playerState = PlayerState.stopped;
+      _isLoading = false;
+      _position = Duration.zero;
     });
   }
 
@@ -147,7 +165,9 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
     _durationSub?.cancel();
     _positionSub?.cancel();
     _completeSub?.cancel();
-    player?.dispose();
+    if (player != null) {
+      unawaited(player.dispose().catchError((_) {}));
+    }
     super.dispose();
   }
 
@@ -155,13 +175,17 @@ class _AudioPlayerBubbleState extends State<AudioPlayerBubble> {
     if (_isLoading || !mounted) return;
     final player = _ensurePlayer();
     if (_playerState == PlayerState.playing) {
-      await player.pause();
-      AudioCacheService().clearActivePlayer(player);
-      if (mounted) {
-        setState(() {
-          _playerState = PlayerState.paused;
-          _isLoading = false;
-        });
+      try {
+        await player.pause();
+        AudioCacheService().clearActivePlayer(player);
+        if (mounted) {
+          setState(() {
+            _playerState = PlayerState.paused;
+            _isLoading = false;
+          });
+        }
+      } catch (_) {
+        _handleAudioStreamError(player);
       }
     } else {
       AudioCacheService().setActivePlayer(player);

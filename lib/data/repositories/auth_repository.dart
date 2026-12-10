@@ -104,7 +104,8 @@ class AuthRepository implements IAuthRepository {
       if (e.response?.statusCode == 401) {
         return const Left(AuthFailure('بيانات الدخول غير صحيحة، يرجى التأكد والمحاولة مجدداً'));
       }
-      final errList = e.response?.data?['errors'];
+      final responseData = e.response?.data;
+      final errList = responseData is Map ? responseData['errors'] : null;
       final errText = (errList is List && errList.isNotEmpty)
           ? errList[0]?.toString()
           : (errList is String ? errList : 'فشل الاتصال بالخادم');
@@ -177,7 +178,8 @@ class AuthRepository implements IAuthRepository {
       if (e.response?.statusCode == 401) {
         return const Left(AuthFailure('فشل المصادقة عبر حساب Google'));
       }
-      final errList = e.response?.data?['errors'];
+      final responseData = e.response?.data;
+      final errList = responseData is Map ? responseData['errors'] : null;
       final String? firstError = (errList is List && errList.isNotEmpty)
           ? errList[0]?.toString()
           : (errList is String ? errList : null);
@@ -272,10 +274,11 @@ class AuthRepository implements IAuthRepository {
 
       return Right(updatedUser);
     } on DioException catch (e) {
-      final errList = e.response?.data?['errors'];
+      final responseData = e.response?.data;
+      final errList = responseData is Map ? responseData['errors'] : null;
       final errText = (errList is List && errList.isNotEmpty)
           ? errList[0]?.toString()
-          : (errList is String ? errList : e.response?.data?['message'] ?? e.message);
+          : (errList is String ? errList : (responseData is Map ? responseData['message']?.toString() : null) ?? e.message);
       return Left(ServerFailure(errText ?? 'فشل في تحديث الملف الشخصي'));
     } catch (e) {
       return Left(ServerFailure(e.toString()));
@@ -341,10 +344,11 @@ class AuthRepository implements IAuthRepository {
 
       return const Right(null);
     } on DioException catch (e) {
-      final errList = e.response?.data?['errors'];
+      final responseData = e.response?.data;
+      final errList = responseData is Map ? responseData['errors'] : null;
       final errText = (errList is List && errList.isNotEmpty)
           ? errList[0]?.toString()
-          : (errList is String ? errList : e.response?.data?['message'] ?? e.message);
+          : (errList is String ? errList : (responseData is Map ? responseData['message']?.toString() : null) ?? e.message);
       return Left(ServerFailure(errText ?? 'فشل في تحديث حالة التواجد'));
     } catch (e) {
       return Left(ServerFailure(e.toString()));

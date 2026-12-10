@@ -18,13 +18,20 @@ class MessageReactionsSheet extends StatelessWidget {
     required Message message,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // The modal route is built with the navigator's context, which can sit
+    // above ChatScreen's BlocProvider. Capture and re-provide the existing
+    // cubit so the sheet can safely read it without taking ownership.
+    final chatCubit = context.read<ChatCubit>();
     return showModalBottomSheet(
       context: context,
       backgroundColor: isDark ? AppColors.darkCard : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (_) => MessageReactionsSheet(message: message),
+      builder: (_) => BlocProvider.value(
+        value: chatCubit,
+        child: MessageReactionsSheet(message: message),
+      ),
     );
   }
 

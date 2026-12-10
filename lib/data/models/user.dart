@@ -1,4 +1,5 @@
 import '../../core/config/app_config.dart';
+import '../../core/utils/sanitize_utf16.dart';
 
 class Account {
   final int id;
@@ -238,6 +239,7 @@ class User {
   }
 
   factory User.fromJson(Map<String, dynamic> json) {
+    json = sanitizeJsonStrings(json) as Map<String, dynamic>;
     // Map account ID to organization name if organizations list is provided at root
     final accountOrgMap = <int, String>{};
     final accountOrgIdMap = <int, int>{};

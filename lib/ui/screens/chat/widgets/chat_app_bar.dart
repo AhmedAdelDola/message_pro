@@ -382,27 +382,18 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircleAvatar(
-                radius: 12.r,
-                backgroundColor: isBot
-                    ? const Color(0xFF5850EC).withValues(alpha: 0.2)
-                    : const Color(0xFF4162E3).withValues(alpha: 0.2),
-                backgroundImage: (!isBot && activeAssignee.avatarUrl != null && activeAssignee.avatarUrl!.isNotEmpty)
-                    ? NetworkImage(activeAssignee.avatarUrl!)
-                    : null,
-                child: isBot
-                    ? Text(botEmoji, style: TextStyle(fontSize: 12.sp))
-                    : (activeAssignee.avatarUrl == null || activeAssignee.avatarUrl!.isEmpty
-                        ? Text(
-                            activeAssignee.name.isNotEmpty ? activeAssignee.name[0].toUpperCase() : 'A',
-                            style: TextStyle(
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF4162E3),
-                            ),
-                          )
-                        : null),
-              ),
+              if (isBot)
+                CircleAvatar(
+                  radius: 12.r,
+                  backgroundColor: const Color(0xFF5850EC).withValues(alpha: 0.2),
+                  child: Text(botEmoji, style: TextStyle(fontSize: 12.sp)),
+                )
+              else
+                AvatarWidget(
+                  avatarUrl: activeAssignee.avatarUrl,
+                  name: activeAssignee.name,
+                  size: 24,
+                ),
               Icon(Icons.keyboard_arrow_down_rounded, size: 14.r, color: Colors.grey),
             ],
           ),

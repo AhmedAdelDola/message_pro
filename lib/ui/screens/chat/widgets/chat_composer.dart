@@ -397,12 +397,23 @@ class ChatComposerState extends State<ChatComposer> {
       _showLimitReachedNotice();
       return;
     }
-    final picked = await _picker.pickImage(
-      source: source,
-      maxWidth: 1920,
-      maxHeight: 1920,
-      imageQuality: 80,
-    );
+    final XFile? picked;
+    try {
+      picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1920,
+        maxHeight: 1920,
+        imageQuality: 80,
+      );
+    } on PlatformException catch (error) {
+      // Declining camera permission is a normal user choice, not an app crash.
+      if (source == ImageSource.camera &&
+          (error.code == 'camera_access_denied' ||
+              error.code == 'camera_access_denied_without_prompt')) {
+        return;
+      }
+      rethrow;
+    }
     if (picked != null) {
       setState(() {
         if (!_attachedPaths.contains(picked.path))

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/app_config.dart';
 import '../storage/secure_storage_service.dart';
+import '../utils/sanitize_utf16.dart';
 
 class RealtimeEvent {
   final String event;
@@ -246,7 +247,7 @@ class ActionCableClient {
   void _handleMessage(dynamic raw, int epoch) {
     if (epoch != _connectionEpoch || _manualDisconnect) return;
     try {
-      final decoded = jsonDecode(raw.toString());
+      final decoded = sanitizeJsonStrings(jsonDecode(raw.toString()));
       if (decoded is! Map<String, dynamic>) return;
 
       final type = decoded['type'];

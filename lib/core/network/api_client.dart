@@ -6,6 +6,7 @@ import '../di/injection_container.dart';
 import '../services/network_status_service.dart';
 import '../services/performance_service.dart';
 import '../storage/secure_storage_service.dart';
+import '../utils/sanitize_utf16.dart';
 import 'auth_interceptor.dart';
 
 class ApiClient {
@@ -34,6 +35,7 @@ class ApiClient {
           handler.next(options);
         },
         onResponse: (response, handler) {
+          response.data = sanitizeJsonStrings(response.data);
           final start = response.requestOptions.extra['request_start_time'] as int?;
           if (start != null) {
             final duration = DateTime.now().millisecondsSinceEpoch - start;
