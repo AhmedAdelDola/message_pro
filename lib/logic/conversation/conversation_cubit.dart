@@ -581,7 +581,7 @@ class ConversationCubit extends Cubit<ConversationState> {
               state.copyWith(
                 isLoadingMore: false,
                 page: nextPage,
-                hasMore: state.unrepliedOnly && list.isNotEmpty,
+                hasMore: false,
               ),
             );
             return;
@@ -592,9 +592,7 @@ class ConversationCubit extends Cubit<ConversationState> {
               conversations: [...state.conversations, ...newItems],
               isLoadingMore: false,
               page: nextPage,
-              hasMore: state.unrepliedOnly
-                  ? list.isNotEmpty
-                  : list.length >= 15,
+              hasMore: list.length >= 15,
             ),
           );
         });

@@ -43,17 +43,11 @@ class _InboxScreenState extends State<InboxScreen> {
   bool _isSearchingServer = false;
 
   String _activeKey = 'all';
-  int _lastAutoPaginatedPage = -1;
-  int _autoPaginateAttempts = 0;
-  static const int _maxAutoPaginateAttempts = 6;
   bool _pendingScrollToTop = false;
 
   List<Conversation>? _stageFilterSource;
   List<Conversation>? _stageFilteredConversations;
   int? _stageFilterId;
-  List<Conversation>? _unrepliedFilterSource;
-  List<Conversation>? _unrepliedConversations;
-  String? _unrepliedStatus;
   List<Conversation>? _searchSource;
   List<Conversation>? _searchServerResults;
   String? _searchCacheQuery;
@@ -118,10 +112,6 @@ class _InboxScreenState extends State<InboxScreen> {
     return visible;
   }
 
-  bool _isUnreplied(Conversation c, String activeStatusFilter) {
-    return c.isUnreplied(activeStatusFilter: activeStatusFilter);
-  }
-
   List<Conversation> _getStageFilteredConversations(ConversationState state) {
     if (identical(_stageFilterSource, state.conversations) &&
         _stageFilterId == state.selectedLifecycleStageId &&
@@ -142,23 +132,6 @@ class _InboxScreenState extends State<InboxScreen> {
               })
               .toList(growable: false);
     return _stageFilteredConversations!;
-  }
-
-  List<Conversation> _getUnrepliedConversations(
-    List<Conversation> conversations,
-    String status,
-  ) {
-    if (identical(_unrepliedFilterSource, conversations) &&
-        _unrepliedStatus == status &&
-        _unrepliedConversations != null) {
-      return _unrepliedConversations!;
-    }
-    _unrepliedFilterSource = conversations;
-    _unrepliedStatus = status;
-    _unrepliedConversations = conversations
-        .where((conversation) => _isUnreplied(conversation, status))
-        .toList(growable: false);
-    return _unrepliedConversations!;
   }
 
   List<Conversation> _getSearchConversations(
@@ -393,8 +366,6 @@ class _InboxScreenState extends State<InboxScreen> {
       onStatusChanged: (val) {
         setState(() {
           _selectedStatus = val;
-          _autoPaginateAttempts = 0;
-          _lastAutoPaginatedPage = -1;
           _pendingScrollToTop = true;
         });
         _scrollToTop();
@@ -404,8 +375,6 @@ class _InboxScreenState extends State<InboxScreen> {
       onSortChanged: (val) {
         setState(() {
           _sortBy = val;
-          _autoPaginateAttempts = 0;
-          _lastAutoPaginatedPage = -1;
           _pendingScrollToTop = true;
         });
         _scrollToTop();
@@ -651,8 +620,6 @@ class _InboxScreenState extends State<InboxScreen> {
                             onChanged: (val) {
                               setState(() {
                                 _unrepliedOnly = val;
-                                _autoPaginateAttempts = 0;
-                                _lastAutoPaginatedPage = -1;
                                 _pendingScrollToTop = true;
                               });
                               _scrollToTop();
@@ -689,33 +656,6 @@ class _InboxScreenState extends State<InboxScreen> {
                 builder: (context, state) {
                   final cubit = context.read<ConversationCubit>();
                   var conversations = _getStageFilteredConversations(state);
-
-                  if (_unrepliedOnly) {
-                    conversations = _getUnrepliedConversations(
-                      conversations,
-                      state.status,
-                    );
-                    if (conversations.length < 10 &&
-                        state.hasMore &&
-                        !state.isLoadingMore &&
-                        !state.isLoading &&
-                        state.errorMessage == null &&
-                        _autoPaginateAttempts < _maxAutoPaginateAttempts &&
-                        _lastAutoPaginatedPage != state.page) {
-                      _lastAutoPaginatedPage = state.page;
-                      _autoPaginateAttempts++;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) {
-                          context
-                              .read<ConversationCubit>()
-                              .loadMoreConversations();
-                        }
-                      });
-                    }
-                  } else {
-                    _lastAutoPaginatedPage = -1;
-                    _autoPaginateAttempts = 0;
-                  }
 
                   final isAllTab =
                       _activeSegment == 'all' || state.assigneeType == 'all';
