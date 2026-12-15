@@ -56,5 +56,6 @@ abstract class IConversationOperations {
   });
   Future<Either<Failure, void>> stopWorkflowRun(int conversationId, int workflowRunId);
   Future<Either<Failure, String?>> suggestReply(int conversationId);
+  Future<Either<Failure, String?>> summarizeConversation(int conversationId);
   Future<List<Conversation>> getCachedConversations(int accountId) async => const [];
 }

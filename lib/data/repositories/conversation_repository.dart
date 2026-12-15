@@ -380,4 +380,8 @@ class ConversationRepository implements IConversationRepository {
   @override
   Future<Either<Failure, String?>> suggestReply(int conversationId) =>
       _conversationOps.suggestReply(conversationId);
+
+  @override
+  Future<Either<Failure, String?>> summarizeConversation(int conversationId) =>
+      _conversationOps.summarizeConversation(conversationId);
 }

@@ -1221,6 +1221,9 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
                         isPrivate: isPrivate,
                         attachmentPaths: attachments,
                         inReplyToId: inReplyToId,
+                        splitAttachmentsIntoMessages: resolvedChannelType
+                            .toLowerCase()
+                            .contains('whatsapp'),
                       );
                       setState(() => _replyingToMessage = null);
                       _scrollToBottom();

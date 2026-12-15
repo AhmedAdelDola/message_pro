@@ -4,6 +4,7 @@ import 'package:hugeicons/hugeicons.dart';
 class ComposerAiSummaryModal {
   static void show({
     required BuildContext context,
+    required String summary,
     required void Function(String summary) onAddPrivateNote,
   }) {
     final isArabic = Localizations.localeOf(context).languageCode == 'ar';
@@ -55,19 +56,22 @@ class ComposerAiSummaryModal {
                           : const Color(0xFFE5E7EB),
                     ),
                   ),
-                  child: Text(
-                    isArabic
-                        ? 'العميل مهتم بمعرفة أسعار وباقات Message Pro وميزات الربط مع واتساب وكول سنتر السحابي. تم إرسال العرض المبدئي ومطلوب متابعة للتأكيد.'
-                        : 'Customer inquired about Message Pro pricing plans and integrations with WhatsApp & Cloud Call Center. Initial proposal shared; awaiting confirmation follow-up.',
-                    style: const TextStyle(fontSize: 13, height: 1.45),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 260),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        summary,
+                        textDirection: isArabic
+                            ? TextDirection.rtl
+                            : TextDirection.ltr,
+                        style: const TextStyle(fontSize: 13, height: 1.45),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   onPressed: () {
-                    final summary = isArabic
-                        ? 'ملخص: العميل مهتم بباقات Message Pro وميزات الربط مع واتساب.'
-                        : 'Summary: Customer inquired about Message Pro pricing & WhatsApp integration.';
                     onAddPrivateNote(summary);
                     Navigator.pop(ctx);
                   },

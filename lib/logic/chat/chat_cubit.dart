@@ -623,6 +623,65 @@ class ChatCubit extends Cubit<ChatState> {
     bool isPrivate = false,
     List<String>? attachmentPaths,
     int? inReplyToId,
+    bool splitAttachmentsIntoMessages = false,
+  }) async {
+    final paths = attachmentPaths?.take(10).toList() ?? const <String>[];
+    final isImageAlbum =
+        paths.length > 1 && paths.every(_isImageAttachmentPath);
+    if (splitAttachmentsIntoMessages && !isPrivate && isImageAlbum) {
+      final batchId = _nextTempId();
+      _inFlightSendIds.add(batchId);
+      emit(state.copyWith(isSending: true, errorMessage: null));
+
+      var allSent = true;
+      try {
+        for (var i = 0; i < paths.length; i++) {
+          final sent = await _sendSingleMessage(
+            content: i == 0 ? content : '',
+            isPrivate: false,
+            attachmentPaths: [paths[i]],
+            inReplyToId: i == 0 ? inReplyToId : null,
+            playSound: i == 0,
+          );
+          allSent = sent && allSent;
+        }
+      } finally {
+        _inFlightSendIds.remove(batchId);
+        if (!isClosed) {
+          emit(state.copyWith(isSending: _inFlightSendIds.isNotEmpty));
+        }
+      }
+      return allSent;
+    }
+
+    return _sendSingleMessage(
+      content: content,
+      isPrivate: isPrivate,
+      attachmentPaths: attachmentPaths,
+      inReplyToId: inReplyToId,
+    );
+  }
+
+  bool _isImageAttachmentPath(String path) {
+    final extension = path.split('.').last.toLowerCase();
+    return const {
+      'jpg',
+      'jpeg',
+      'png',
+      'webp',
+      'gif',
+      'heic',
+      'heif',
+      'bmp',
+    }.contains(extension);
+  }
+
+  Future<bool> _sendSingleMessage({
+    required String content,
+    bool isPrivate = false,
+    List<String>? attachmentPaths,
+    int? inReplyToId,
+    bool playSound = true,
   }) async {
     final tempId = _nextTempId();
     _inFlightSendIds.add(tempId);
@@ -691,7 +750,7 @@ class ChatCubit extends Cubit<ChatState> {
       },
       (sent) {
         _inFlightSendIds.remove(tempId);
-        if (!isClosed) SoundService().playOutgoingSound();
+        if (playSound && !isClosed) SoundService().playOutgoingSound();
         final seenIds = <int>{};
         final updatedList = <Message>[];
         bool sentPlaced = false;
@@ -999,6 +1058,9 @@ class ChatCubit extends Cubit<ChatState> {
 
   Future<Either<Failure, String?>> suggestReply() =>
       repo.suggestReply(conversationId);
+
+  Future<Either<Failure, String?>> summarizeConversation() =>
+      repo.summarizeConversation(conversationId);
 
   @override
   Future<void> close() {

@@ -740,6 +740,33 @@ class ConversationOperationsService implements IConversationOperations {
     }
   }
 
+  @override
+  Future<Either<Failure, String?>> summarizeConversation(
+    int conversationId,
+  ) async {
+    try {
+      final response = await _api.post(
+        'ai_assist/tasks/summarize',
+        data: {'conversation_display_id': conversationId},
+      );
+      final data = response.data;
+      String? summary;
+      if (data is Map) {
+        final payload = data['payload'];
+        final nestedData = data['data'];
+        summary =
+            data['message']?.toString() ??
+            data['summary']?.toString() ??
+            (payload is Map ? payload['message']?.toString() : null) ??
+            (nestedData is Map ? nestedData['message']?.toString() : null);
+      }
+      final trimmed = summary?.trim();
+      return Right((trimmed != null && trimmed.isNotEmpty) ? trimmed : null);
+    } catch (e) {
+      return Left(ServerFailure(_extractErrorMessage(e)));
+    }
+  }
+
   String _extractErrorMessage(Object e) {
     if (e is DioException) {
       final data = e.response?.data;

@@ -95,6 +95,7 @@ class ChatComposerState extends State<ChatComposer> {
   bool _isAttachingSnippet = false;
   bool _showEmojiPanel = false;
   bool _isSuggestingReply = false;
+  bool _isSummarizing = false;
   bool _hasLoggedDraftInput = false;
   String? _pendingScheduleRequestId;
   String? _pendingScheduleSignature;
@@ -720,14 +721,75 @@ class ChatComposerState extends State<ChatComposer> {
     );
   }
 
-  void _handleSummarize() {
-    ComposerAiSummaryModal.show(
-      context: context,
-      onAddPrivateNote: (summary) {
-        setState(() => _isPrivateNote = true);
-        insertText(summary);
-      },
-    );
+  Future<void> _handleSummarize() async {
+    if (_isSummarizing) return;
+    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
+    ChatCubit? chatCubit;
+    try {
+      chatCubit = context.read<ChatCubit>();
+    } catch (_) {}
+    if (chatCubit == null) return;
+
+    setState(() => _isSummarizing = true);
+    try {
+      final result = await chatCubit.summarizeConversation();
+      if (!mounted) return;
+      result.fold(
+        (failure) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                failure.message.isNotEmpty
+                    ? failure.message
+                    : (isArabic
+                          ? 'تعذر تلخيص المحادثة'
+                          : 'Failed to summarize conversation'),
+              ),
+              backgroundColor: const Color(0xFFEF4444),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
+        (summary) {
+          if (summary == null || summary.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  isArabic
+                      ? 'لم يرجع التلخيص أي محتوى'
+                      : 'The summary response was empty',
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+            return;
+          }
+          ComposerAiSummaryModal.show(
+            context: context,
+            summary: summary,
+            onAddPrivateNote: (summary) {
+              setState(() => _isPrivateNote = true);
+              insertText(summary);
+            },
+          );
+        },
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isArabic
+                ? 'تعذر تلخيص المحادثة'
+                : 'Failed to summarize conversation',
+          ),
+          backgroundColor: const Color(0xFFEF4444),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSummarizing = false);
+    }
   }
 
   Future<void> _handleSchedule() async {
@@ -1041,7 +1103,7 @@ class ChatComposerState extends State<ChatComposer> {
                     ),
                     const Spacer(),
                     InkWell(
-                      onTap: _handleSummarize,
+                      onTap: _isSummarizing ? null : _handleSummarize,
                       borderRadius: BorderRadius.circular(6),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -1051,11 +1113,21 @@ class ChatComposerState extends State<ChatComposer> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const HugeIcon(
-                              icon: HugeIcons.strokeRoundedSparkles,
-                              size: 14,
-                              color: Color(0xFF8B5CF6),
-                            ),
+                            if (_isSummarizing)
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.5,
+                                  color: Color(0xFF8B5CF6),
+                                ),
+                              )
+                            else
+                              const HugeIcon(
+                                icon: HugeIcons.strokeRoundedSparkles,
+                                size: 14,
+                                color: Color(0xFF8B5CF6),
+                              ),
                             const SizedBox(width: 4),
                             Text(
                               isArabic ? 'تلخيص' : 'Summarize',
