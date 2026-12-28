@@ -84,7 +84,7 @@ jobs:
   release-ios:
     name: Build Shorebird iOS Release
     if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'ios' || inputs.platform == 'both')
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - name: Checkout Code
