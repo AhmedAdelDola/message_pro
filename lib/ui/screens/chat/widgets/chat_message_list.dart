@@ -52,6 +52,7 @@ class ChatMessageList extends StatefulWidget {
   final ValueChanged<Message> onReply;
   final void Function(int messageId, [List<dynamic>? items]) onScrollToMessage;
   final GlobalKey Function(int messageId)? messageKeyForId;
+  final ValueChanged<Message>? onForward;
   final ValueChanged<Message> onEditMessage;
   final ValueChanged<Message>? onDeleteMessage;
   final void Function(Message message, String emoji) onReact;
@@ -71,6 +72,7 @@ class ChatMessageList extends StatefulWidget {
     required this.conversation,
     required this.currentUser,
     required this.onReply,
+    this.onForward,
     required this.onScrollToMessage,
     this.messageKeyForId,
     required this.onEditMessage,
@@ -392,6 +394,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
               onRetry: () => widget.onRetry(msg),
               repliedMessage: quotedMsg,
               onReply: widget.onReply,
+              onForward: widget.onForward,
               onScrollToMessage: (id) =>
                   widget.onScrollToMessage(id, listItems),
               onEditMessage: widget.onEditMessage,

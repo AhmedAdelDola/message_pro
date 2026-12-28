@@ -1,25 +1,17 @@
-import 'package:equatable/equatable.dart';
-import '../../data/models/notification_item.dart';
+import '../../data/models/sim_call.dart';
 
-class CallsState extends Equatable {
-  final List<CallItem> calls;
-  final bool isLoading;
-
+class CallsState {
+  final List<SimCall> calls;
+  final Json stats;
+  final CallAccess? access;
+  final String? cursor, error;
+  final bool loading;
   const CallsState({
     this.calls = const [],
-    this.isLoading = false,
+    this.stats = const {},
+    this.access,
+    this.cursor,
+    this.error,
+    this.loading = false,
   });
-
-  CallsState copyWith({
-    List<CallItem>? calls,
-    bool? isLoading,
-  }) {
-    return CallsState(
-      calls: calls ?? this.calls,
-      isLoading: isLoading ?? this.isLoading,
-    );
-  }
-
-  @override
-  List<Object?> get props => [calls, isLoading];
 }

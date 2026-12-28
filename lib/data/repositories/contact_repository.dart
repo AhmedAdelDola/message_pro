@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import 'package:dio/dio.dart';
 import '../../core/error/failures.dart';
+import '../../core/error/contact_creation_failure.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/local_cache_service.dart';
 import '../../core/storage/secure_storage_service.dart';
@@ -181,9 +182,18 @@ class ContactRepository implements IContactRepository {
       final contactData = payload is Map && payload['contact'] != null ? payload['contact'] : payload;
       return Right(Contact.fromJson(contactData as Map<String, dynamic>));
     } on DioException catch (e) {
-      return Left(ServerFailure(e.message ?? 'فشل إنشاء جهة الاتصال'));
-    } catch (e) {
-      return Left(ServerFailure(e.toString()));
+      if (e.response?.statusCode == 422) {
+        return Left(ContactCreationFailure.from422(e.response?.data));
+      }
+      if (e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout) {
+        return const Left(NetworkFailure());
+      }
+      return const Left(ServerFailure());
+    } catch (_) {
+      return const Left(ServerFailure());
     }
   }
 

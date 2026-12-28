@@ -54,7 +54,8 @@ class _SplashScreenState extends State<SplashScreen>
     if (_finished || !mounted) return;
     _finished = true;
 
-    if (_hasSession) {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (_hasSession && context.read<AuthCubit>().currentUser != null) {
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           pageBuilder: (_, __, ___) => const MainLayout(),
@@ -64,7 +65,9 @@ class _SplashScreenState extends State<SplashScreen>
         ),
       );
       Future.delayed(const Duration(milliseconds: 400), () {
-        PushNotificationService.processPendingNotification();
+        if (PushNotificationService.navigatorKey.currentContext?.read<AuthCubit>().currentUser != null) {
+          PushNotificationService.processPendingNotification();
+        }
       });
     } else {
       Navigator.of(context).pushReplacement(

@@ -20,8 +20,32 @@ class AuthCubit extends Cubit<AuthState> {
   final RequestGeneration _authRequests = RequestGeneration();
   Future<void> _accountSwitchQueue = Future<void>.value();
 
-  AuthCubit({required this.authRepo, required this.storage, required this.ws})
-    : super(const AuthInitial());
+  StreamSubscription<void>? _expirySubscription;
+
+  AuthCubit({
+    required this.authRepo,
+    required this.storage,
+    required this.ws,
+    Stream<void>? sessionExpired,
+  }) : super(const AuthInitial()) {
+    _expirySubscription = sessionExpired?.listen((_) => _expireSession());
+  }
+
+  void _expireSession() {
+    if (isClosed || state is Unauthenticated) return;
+    _authRequests.invalidate();
+    ws.disconnect(clearSession: true);
+    if (sl.isRegistered<IConversationRepository>()) {
+      sl<IConversationRepository>().clearCache();
+    }
+    emit(const SessionExpired());
+  }
+
+  @override
+  Future<void> close() async {
+    await _expirySubscription?.cancel();
+    return super.close();
+  }
 
   User? get currentUser {
     if (state is Authenticated) {
@@ -137,6 +161,7 @@ class AuthCubit extends Cubit<AuthState> {
         await storage.saveActiveAccountId(user.accountId);
         if (!_authRequests.isCurrent(generation) || isClosed) return false;
         emit(Authenticated(user));
+        unawaited(_refreshProfileForGeneration(generation));
 
         final pubSubToken = user.pubsubToken ?? await storage.getPubSubToken();
         if (!_authRequests.isCurrent(generation) || isClosed) return false;
@@ -232,6 +257,7 @@ class AuthCubit extends Cubit<AuthState> {
     String? displayName,
     String? email,
   }) async {
+    final generation = _authRequests.current;
     final result = await authRepo.updateProfile(
       name: name,
       displayName: displayName,
@@ -239,7 +265,11 @@ class AuthCubit extends Cubit<AuthState> {
     );
 
     return result.fold((failure) => Left(failure), (updatedUser) {
-      emit(Authenticated(updatedUser));
+      if (!isClosed &&
+          _authRequests.isCurrent(generation) &&
+          currentUser != null) {
+        emit(Authenticated(updatedUser));
+      }
       return Right(updatedUser);
     });
   }
@@ -251,6 +281,7 @@ class AuthCubit extends Cubit<AuthState> {
     if (state is! Authenticated) {
       return const Left(ServerFailure('المستخدم غير مسجل'));
     }
+    final generation = _authRequests.current;
     final current = (state as Authenticated).user;
     final isBreak = availability == 'break' || availability == 'on_break';
     final apiStatus = isBreak ? 'break' : availability;
@@ -301,17 +332,16 @@ class AuthCubit extends Cubit<AuthState> {
     return result.fold(
       (failure) {
         // Rollback on failure
-        emit(Authenticated(current));
+        if (!isClosed && _authRequests.isCurrent(generation)) {
+          emit(Authenticated(current));
+        }
         return Left(failure);
       },
       (_) async {
         // Silently sync latest from GET /api/v1/profile
-        try {
-          final pRes = await authRepo.getProfile();
-          pRes.fold((_) {}, (freshUser) {
-            emit(Authenticated(freshUser));
-          });
-        } catch (_) {}
+        if (!isClosed && _authRequests.isCurrent(generation)) {
+          await _refreshProfileForGeneration(generation);
+        }
         return const Right(null);
       },
     );
@@ -322,12 +352,9 @@ class AuthCubit extends Cubit<AuthState> {
   }
 
   Future<void> refreshProfile() async {
-    try {
-      final pRes = await authRepo.getProfile();
-      pRes.fold((_) {}, (freshUser) {
-        emit(Authenticated(freshUser));
-      });
-    } catch (_) {}
+    if (!isClosed && currentUser != null) {
+      await _refreshProfileForGeneration(_authRequests.current);
+    }
   }
 
   Future<Either<Failure, void>> resetPassword(String email) async {

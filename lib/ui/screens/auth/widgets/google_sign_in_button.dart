@@ -58,12 +58,17 @@ class GoogleSignInButton extends StatelessWidget {
                     ),
                   ),
                   SizedBox(width: 10.w),
-                  Text(
-                    isArabic ? 'المتابعة باستخدام Google' : 'Continue with Google',
-                    style: TextStyle(
-                      color: textPrimary,
-                      fontSize: 13.sp,
-                      fontWeight: FontWeight.w600,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        isArabic ? 'المتابعة باستخدام Google' : 'Continue with Google',
+                        style: TextStyle(
+                          color: textPrimary,
+                          fontSize: 13.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
                 ],

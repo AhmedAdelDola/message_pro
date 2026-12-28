@@ -9,6 +9,7 @@ void showBubbleActionMenu({
   required Message message,
   required User? currentUser,
   ValueChanged<Message>? onReply,
+  ValueChanged<Message>? onForward,
   ValueChanged<Message>? onEditMessage,
   ValueChanged<Message>? onDeleteMessage,
   void Function(Message message, String emoji)? onReact,
@@ -20,13 +21,16 @@ void showBubbleActionMenu({
 
   showModalBottomSheet(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: isDark ? const Color(0xFF161616) : Colors.white,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           Container(
             width: 36,
@@ -159,6 +163,25 @@ void showBubbleActionMenu({
               onTap: () {
                 Navigator.pop(ctx);
                 onReply.call(message);
+              },
+            ),
+          if (onForward != null && message.canForward)
+            ListTile(
+              leading: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF4162E3).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.forward_rounded, color: Color(0xFF4162E3), size: 20),
+              ),
+              title: Text(
+                isArabic ? 'إعادة توجيه الرسالة' : 'Forward message',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                onForward(message);
               },
             ),
           if (textToCopy.isNotEmpty && !message.isDeleted)

@@ -45,8 +45,12 @@ jobs:
         with:
           cache: true
 
+      - name: Verify Google Sign-In for iOS
+        run: python3 -B -m unittest discover -s tool -p 'test_configure_google_ios.py'
+
       - name: Prepare iOS Build Directories
         run: |
+          xcodebuild -version
           mkdir -p build/ios/SourcePackages
           shorebird flutter config --no-enable-swift-package-manager
 
@@ -56,17 +60,7 @@ jobs:
           COCOAPODS_DISABLE_STATS: 'true'
         run: |
           # If Apple signing certificates are not configured in CI, build without codesign or with manual signing
-          shorebird release ios --no-codesign --flutter-version=8352242a910a1f79747cb1c6d2aa02edc5f3fc12
-
-      - name: Upload iOS Archive Artifact
-        uses: actions/upload-artifact@v4
-        if: always()
-        continue-on-error: true
-        with:
-          name: ios-release-archive
-          path: build/ios/archive/Runner.xcarchive
-          retention-days: 1
-          if-no-files-found: warn
+          shorebird release ios --no-confirm --no-codesign --flutter-version=8352242a910a1f79747cb1c6d2aa02edc5f3fc12
 
       - name: Install Apple Certificate
         if: env.HAVE_CERT == 'true'
@@ -318,20 +312,17 @@ jobs:
                 (cd "$TMP_UNZIP" && rm -f "$ABS_IPA" && zip -qr "$ABS_IPA" Payload)
               fi
             fi
+            test -f "$APP_BUNDLE/PrivacyInfo.xcprivacy"
+            test "$(plutil -extract CFBundleIdentifier raw "$APP_BUNDLE/Info.plist")" = "com.message.pro.com"
+            test "$(plutil -extract CFBundleVersion raw "$APP_BUNDLE/Info.plist")" = "$(sed -n 's/^version: .*+//p' pubspec.yaml | tr -d '\r')"
+            codesign --verify --deep --strict "$APP_BUNDLE"
             rm -rf "$TMP_UNZIP"
             echo "Uploading IPA to App Store Connect via xcrun altool..."
             xcrun altool --upload-app -f "$IPA_FILE" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+          else
+            echo "No IPA was exported"
+            exit 1
           fi
-
-      - name: Upload iOS IPA Artifact
-        uses: actions/upload-artifact@v4
-        if: always()
-        continue-on-error: true
-        with:
-          name: ios-release-ipa
-          path: build/ios/ipa/*.ipa
-          retention-days: 3
-          if-no-files-found: ignore
 
   release-android:
     name: Build Shorebird Android Release

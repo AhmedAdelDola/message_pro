@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:dio/dio.dart' show DioException, DioExceptionType;
 import '../../../core/constants/app_colors.dart';
 import '../../../core/di/injection_container.dart';
 import '../../../core/storage/secure_storage_service.dart';
@@ -10,13 +13,22 @@ import '../../../core/services/app_diagnostics_service.dart';
 import '../../../data/models/conversation.dart';
 import '../../../data/models/contact.dart';
 import '../../../data/models/message.dart';
+import '../../../data/models/sim_call.dart';
 import '../../../data/models/user.dart';
 import '../../../data/repositories/conversation_repository.dart';
+import '../../../data/repositories/sim_calls_repository.dart';
 import '../../../logic/auth/auth_cubit.dart';
+import '../../../logic/auth/auth_state.dart';
+import '../../../logic/calls/advanced_dialer.dart';
 import '../../../logic/chat/chat_cubit.dart';
 import '../../../logic/chat/chat_state.dart';
 import '../../../logic/conversation/conversation_cubit.dart';
 import '../contacts/contact_details_screen.dart';
+import '../settings/calls_settings_screen.dart';
+import '../../../data/models/message_forward.dart';
+import '../../../data/repositories/message_forward_repository.dart';
+import '../../../logic/chat/message_forward_cubit.dart';
+import 'widgets/forward_message_sheet.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/composer/schedule_message_sheet.dart';
 import 'widgets/canned_responses_sheet.dart';
@@ -112,6 +124,69 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
     caseSensitive: false,
   );
 
+  int? _legacyQrInboxId;
+
+  // Filter metadata can omit the provider for older API-backed QR inboxes.
+  Future<void> _resolveLegacyQrInbox() async {
+    final conversation = widget.conversation;
+    final type = conversation.rawChannelType ?? conversation.channelType;
+    if (type != 'Channel::Api') return;
+    final result = await sl<IConversationRepository>().fetchInboxes();
+    if (!mounted || conversation.inboxId != widget.conversation.inboxId) return;
+    final match = result.getOrElse(() => const <Inbox>[]).any(
+      (inbox) => inbox.id == conversation.inboxId && inbox.isWhatsAppQr,
+    );
+    if (match) setState(() => _legacyQrInboxId = conversation.inboxId);
+  }
+
+  Future<void> _forwardMessage(Message message) async {
+    final auth = context.read<AuthCubit>();
+    final user = auth.currentUser;
+    final conversation = widget.conversation;
+    if (!message.canForward || user == null ||
+        (conversation.accountId > 0 && user.accountId != conversation.accountId)) {
+      return;
+    }
+    final source = (
+      accountId: user.accountId,
+      conversationId: conversation.displayId ?? conversation.id,
+      messageId: message.id,
+      inboxId: conversation.inboxId,
+    );
+    final ar = Localizations.localeOf(context).languageCode == 'ar';
+    FocusScope.of(context).unfocus();
+    final repository = sl<MessageForwardRepository>();
+    final target = await showModalBottomSheet<ForwardTarget>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      enableDrag: false,
+      isDismissible: false,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => BlocListener<AuthCubit, AuthState>(
+        bloc: auth,
+        listener: (ctx, _) {
+          if (auth.currentUser?.accountId != source.accountId ||
+              auth.currentUser?.id != user.id) {
+            repository.cancel();
+            if (ModalRoute.of(ctx)?.isCurrent == true) Navigator.pop(ctx);
+          }
+        },
+        child: BlocProvider(
+          create: (_) => MessageForwardCubit(repository, source)..load(),
+          child: ForwardMessageSheet(message: message),
+        ),
+      ),
+    );
+    if (!mounted || target == null || auth.currentUser?.accountId != source.accountId ||
+        auth.currentUser?.id != user.id) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ar ? 'تم تحويل الرسالة إلى ${target.label}' : 'Forwarded to ${target.label}'),
+    ));
+  }
+
   void _onReplyToMessage(Message msg) {
     setState(() => _replyingToMessage = msg);
     _composerKey.currentState?.focusInput();
@@ -181,6 +256,8 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
     _isMuted = widget.conversation.muted;
     _currentAssignee = widget.conversation.assignee;
     _contact = widget.conversation.contact;
+    _checkWorkAccess();
+    _resolveLegacyQrInbox();
     _highlightedMessageId = widget.initialMessageId;
     _scrollController.addListener(_onScroll);
 
@@ -956,6 +1033,101 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
     }
   }
 
+  String? _allowedScope;
+  bool _placing = false;
+
+  Future<void> _checkWorkAccess() async {
+    final user = context.read<AuthCubit>().currentUser;
+    if (kIsWeb || user == null || _contact.id <= 0) {
+      return;
+    }
+    final scope = CallScope(user.accountId, user.id);
+    try {
+      final allowed = await SimCallsRepository(scope, sl(), sl()).authorize();
+      if (mounted) setState(() => _allowedScope = allowed ? scope.key : null);
+    } catch (_) {
+      // Never grant access from a failed check.
+    }
+  }
+
+  Future<void> _handleChatCallTap() async {
+    final user = context.read<AuthCubit>().currentUser;
+    final phone = _contact.phoneNumber?.trim() ?? '';
+    if (_placing || user == null || phone.isEmpty) return;
+    final scope = CallScope(user.accountId, user.id);
+    if (_allowedScope != scope.key) return;
+    _placing = true;
+    try {
+      if (defaultTargetPlatform != TargetPlatform.android) {
+        final allowed = await SimCallsRepository(scope, sl(), sl()).authorize();
+        if (!mounted || !allowed || _allowedScope != scope.key) return;
+        final uri = Uri(scheme: 'tel', path: phone);
+        final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!ok && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تعذّر فتح تطبيق الهاتف')),
+          );
+        }
+        return;
+      }
+      final api = SimCallsRepository(scope, sl(), sl());
+      bool allowed = false;
+      Set<String> modes = const {};
+      try {
+        final auth = await api.authorizeWithModes();
+        allowed = auth.allowed;
+        modes = auth.modes;
+        if (!allowed) {
+          if (mounted) setState(() => _allowedScope = null);
+          return;
+        }
+      } on DioException catch (e) {
+        if (e.response != null || e.type == DioExceptionType.cancel) rethrow;
+      }
+      final dialer = AndroidDialer(scope);
+      if (!await dialer.phoneAccess()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('اسمح بإذن الهاتف لاختيار الشريحة والاتصال')),
+          );
+        }
+        return;
+      }
+      final isDefault = await dialer.isDefault();
+      if (isDefault && (!modes.contains('advanced') || !await dialer.ready())) {
+        if (mounted) {
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const CallsSettingsScreen()),
+          );
+        }
+        return;
+      }
+      await api.checkSession();
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final conversation = widget.conversation;
+      final display = conversation.displayId ?? conversation.id;
+      final accepted = await dialer.start(
+        _contact.id,
+        phone,
+        conversationId:
+            display > 0 && conversation.contact.id == _contact.id
+                ? display
+                : null,
+        allowStandard: modes.contains('standard'),
+        allowAdvanced: modes.contains('advanced'),
+      );
+      if (!accepted) throw StateError('Call not started');
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لم تبدأ المكالمة')),
+        );
+      }
+    } finally {
+      _placing = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1016,6 +1188,14 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
         _maybeLoadOlderIfNotScrollable(state);
       },
       builder: (context, chatState) {
+        final sourceInbox = context.select<ConversationCubit, Inbox?>(
+          (c) => c.state.inboxes.where((i) => i.id == widget.conversation.inboxId).firstOrNull,
+        ) ?? widget.conversation.inbox;
+        final channel = widget.conversation.rawChannelType ?? sourceInbox?.channelType;
+        final qr = channel == 'Channel::WhatsappBrowser' ||
+            (channel == 'Channel::Api' &&
+                (sourceInbox?.isWhatsAppQr == true ||
+                    _legacyQrInboxId == widget.conversation.inboxId));
         final chatCubit = context.read<ChatCubit>();
         if (chatCubit.renderStopwatch.isRunning) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1050,6 +1230,9 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
             onCopyLink: _copyConversationLink,
             onCannedResponsesTap: _showCannedResponses,
             onWorkflowShortcutsTap: _showWorkflowShortcutsSheet,
+            onCallTap: (_allowedScope != null && _contact.phoneNumber?.trim().isNotEmpty == true)
+                ? _handleChatCallTap
+                : null,
           ),
           body: Column(
             children: [
@@ -1091,6 +1274,7 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
                             conversation: widget.conversation,
                             currentUser: context.read<AuthCubit>().currentUser,
                             onReply: _onReplyToMessage,
+                            onForward: qr ? _forwardMessage : null,
                             onScrollToMessage: _scrollToMessageById,
                             messageKeyForId: _messageKeyForId,
                             onEditMessage: (m) => _showEditMessageDialog(context, m),

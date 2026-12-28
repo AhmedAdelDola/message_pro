@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:pretty_dio_logger/pretty_dio_logger.dart';
@@ -14,6 +15,8 @@ class ApiClient {
   factory ApiClient() => _instance;
 
   late Dio _dio;
+  final _expired = StreamController<void>.broadcast(sync: true);
+  Stream<void> get sessionExpired => _expired.stream;
   final SecureStorageService _storage = SecureStorageService();
 
   ApiClient._internal() {
@@ -60,7 +63,10 @@ class ApiClient {
       ),
     );
     _dio.interceptors.add(PerformanceService.createDioInterceptor());
-    _dio.interceptors.add(AuthInterceptor());
+    _dio.interceptors.add(AuthInterceptor(
+      checkProfile: () async { await _dio.get('profile'); },
+      onSessionExpired: () => _expired.add(null),
+    ));
     if (kDebugMode) {
       _dio.interceptors.add(
         PrettyDioLogger(

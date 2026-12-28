@@ -7,6 +7,7 @@ import 'user.dart';
 
 class Conversation {
   final int id;
+  final int? displayId;
   final int? recordId;
   final int accountId;
   final int inboxId;
@@ -16,6 +17,7 @@ class Conversation {
   final int unreadCount;
   final String? priority;
   final String channel;
+  final String? rawChannelType;
   final Contact contact;
   final Message? lastMessage;
   final Message? lastPublicMessage;
@@ -106,6 +108,7 @@ class Conversation {
 
   Conversation({
     required this.id,
+    this.displayId,
     this.recordId,
     required this.accountId,
     required this.inboxId,
@@ -115,6 +118,7 @@ class Conversation {
     this.unreadCount = 0,
     this.priority,
     this.channel = 'web',
+    this.rawChannelType,
     required this.contact,
     this.lastMessage,
     this.lastPublicMessage,
@@ -172,6 +176,7 @@ class Conversation {
   }) {
     return Conversation(
       id: id ?? this.id,
+      displayId: displayId,
       recordId: recordId ?? this.recordId,
       accountId: accountId ?? this.accountId,
       inboxId: inboxId ?? this.inboxId,
@@ -181,6 +186,7 @@ class Conversation {
       unreadCount: unreadCount ?? this.unreadCount,
       priority: priority ?? this.priority,
       channel: channel ?? this.channel,
+      rawChannelType: rawChannelType,
       contact: contact ?? this.contact,
       lastMessage: lastMessage ?? this.lastMessage,
       lastPublicMessage: lastPublicMessage ?? this.lastPublicMessage,
@@ -618,12 +624,14 @@ class Conversation {
         : const <ScheduledMessage>[];
 
     return Conversation(
+      displayId: int.tryParse((json['display_id'] ?? (json['conversation'] is Map ? json['conversation']['display_id'] : null))?.toString() ?? ''),
       id: convId > 0 ? convId : (json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '') ?? 0),
       recordId: json['record_id'] is int ? json['record_id'] : int.tryParse(json['record_id']?.toString() ?? ''),
       accountId: accId,
       inboxId: inbId,
       inboxName: inbName,
       inbox: parsedInbox,
+      rawChannelType: rawChannel is String ? rawChannel : null,
       status: cStatus,
       unreadCount: unread,
       priority: json['priority']?.toString(),

@@ -381,6 +381,7 @@ class _ComposerEmojiPickerState extends State<ComposerEmojiPicker>
               padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
               child: TextField(
                 controller: _searchController,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
                 autofocus: true,
                 onChanged: (v) => setState(() => _searchQuery = v),
                 style: TextStyle(fontSize: 13.5, color: textPrimary),

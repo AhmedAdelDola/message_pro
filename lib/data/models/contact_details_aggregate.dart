@@ -1,4 +1,5 @@
 import 'contact.dart';
+import 'sim_call.dart' show SimCall;
 
 class SectionPaginationInfo {
   final bool hasMore;
@@ -415,7 +416,7 @@ class ContactDetailsAggregate {
   final List<Map<String, dynamic>> teams;
   final List<String> channels;
 
-  final List<dynamic>? calls;
+  final List<SimCall>? calls;
   final List<ContactAiActivityItem>? aiActivity;
   final List<ContactAttachmentItem>? attachments;
   final List<ContactActivityItem>? activities;
@@ -522,7 +523,10 @@ class ContactDetailsAggregate {
       teams: parsedTeams,
       channels: parsedChannels,
       calls: json.containsKey('calls') && json['calls'] is List
-          ? List<dynamic>.from(json['calls'] as List)
+          ? (json['calls'] as List)
+              .whereType<Map>()
+              .map((e) => SimCall.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
           : null,
       aiActivity: json.containsKey('ai_activity') && json['ai_activity'] is List
           ? (json['ai_activity'] as List)

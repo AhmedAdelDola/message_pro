@@ -79,5 +79,22 @@
 		<string>fetch</string>
 		<string>remote-notification</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.message.pro.com.google</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.547711081497-hkg90o2gfo8p187ne4drd7kf5l2u192h</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>547711081497-hkg90o2gfo8p187ne4drd7kf5l2u192h.apps.googleusercontent.com</string>
+	<key>GIDServerClientID</key>
+	<string>547711081497-r275qot546as6q3b86km8p594mfejhmg.apps.googleusercontent.com</string>
 </dict>
 </plist>

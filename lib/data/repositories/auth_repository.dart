@@ -1,6 +1,6 @@
-import 'package:flutter/foundation.dart';
 import 'package:dartz/dartz.dart';
 import 'package:dio/dio.dart';
+import '../../core/config/app_config.dart';
 import '../../core/error/failures.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/secure_storage_service.dart';
@@ -117,80 +117,44 @@ class AuthRepository implements IAuthRepository {
 
   @override
   Future<Either<Failure, User>> signInWithGoogle(String idToken) async {
+    const failure = AuthFailure('تعذّر تسجيل الدخول بحساب Google');
+    if (idToken.trim().isEmpty) return const Left(failure);
     try {
-      debugPrint('[GoogleAuth] Backend Request: POST https://omni.message-pro.com/api/v1/auth/google');
-      debugPrint('[GoogleAuth] Google ID Token present: ${idToken.isNotEmpty} (length: ${idToken.length})');
-
-      // User requirement: POST https://omni.message-pro.com/api/v1/auth/google with {"id_token": "<GOOGLE_ID_TOKEN>"}
-      Response response;
-      try {
-        response = await _api.post(
-          'api/v1/auth/google',
-          data: {'id_token': idToken},
-        );
-        debugPrint('[GoogleAuth] Backend HTTP status: ${response.statusCode}');
-      } on DioException catch (dioErr) {
-        debugPrint('[GoogleAuth] Backend DioException: status=${dioErr.response?.statusCode}');
-        if (dioErr.response?.statusCode == 404) {
-          debugPrint('[GoogleAuth] Fallback endpoint: auth/google');
-          response = await _api.post(
-            'auth/google',
-            data: {'id_token': idToken},
-          );
-          debugPrint('[GoogleAuth] Fallback HTTP status: ${response.statusCode}');
-        } else {
-          rethrow;
-        }
-      }
-
+      final response = await _api.post(
+        '${AppConfig.defaultBaseUrl}/api/v1/auth/google',
+        data: {'id_token': idToken},
+        options: Options(contentType: Headers.jsonContentType, followRedirects: false),
+      );
       final data = response.data;
-      final userData = data is Map ? (data['data'] ?? data) : <String, dynamic>{};
-      final user = User.fromJson(Map<String, dynamic>.from(userData));
-
-      // User requirement 4: Save access-token, client, uid from response headers
-      final accessToken = response.headers.value('access-token') ??
-          (data is Map ? (data['access-token'] ?? data['access_token'] ?? data['auth_token'] ?? '') : '');
-      final client = response.headers.value('client') ??
-          (data is Map ? (data['client'] ?? data['client_id'] ?? '') : '');
-      final uid = response.headers.value('uid') ??
-          (data is Map ? (data['uid'] ?? data['email'] ?? '') : '');
-      final pubSubToken = userData['pubsub_token'];
-
-      debugPrint('[GoogleAuth] Session Headers received: access-token=${accessToken.isNotEmpty}, client=${client.isNotEmpty}, uid=${uid.isNotEmpty}');
-
-      if (accessToken.isNotEmpty && client.isNotEmpty && uid.isNotEmpty) {
-        await _storage.saveAuthCredentials(
-          accessToken: accessToken,
-          client: client,
-          uid: uid,
-          pubSubToken: pubSubToken,
-        );
+      final accessToken = response.headers.value('access-token')?.trim() ?? '';
+      final client = response.headers.value('client')?.trim() ?? '';
+      final uid = response.headers.value('uid')?.trim() ?? '';
+      if (response.statusCode != 200 || data is! Map ||
+          accessToken.isEmpty || client.isEmpty || uid.isEmpty) {
+        return const Left(failure);
       }
+      final userData = Map<String, dynamic>.from(data['data'] ?? data);
+      final user = User.fromJson(userData);
+      if (user.id <= 0) return const Left(failure);
 
+      await _storage.saveBaseUrl(AppConfig.defaultBaseUrl);
+      _api.updateBaseUrl(AppConfig.defaultBaseUrl);
+      await _storage.saveAuthCredentials(
+        accessToken: accessToken,
+        client: client,
+        uid: uid,
+        pubSubToken: user.pubsubToken,
+      );
       await _storage.saveUserData(userData);
       if (user.accountId > 0) {
         await _storage.saveActiveAccountId(user.accountId);
       }
-
       return Right(user);
     } on DioException catch (e) {
-      debugPrint('[GoogleAuth] Error HTTP status: ${e.response?.statusCode}');
-      if (e.response?.statusCode == 401) {
-        return const Left(AuthFailure('فشل المصادقة عبر حساب Google'));
-      }
-      final responseData = e.response?.data;
-      final errList = responseData is Map ? responseData['errors'] : null;
-      final String? firstError = (errList is List && errList.isNotEmpty)
-          ? errList[0]?.toString()
-          : (errList is String ? errList : null);
-      final msg = e.response?.data?['error'] ??
-          firstError ??
-          e.response?.data?['message'] ??
-          'فشل تسجيل الدخول عبر Google (${e.response?.statusCode ?? 'خطأ'})';
-      return Left(ServerFailure(msg.toString()));
-    } catch (e) {
-      debugPrint('[GoogleAuth] Unexpected error: $e');
-      return Left(ServerFailure(e.toString()));
+      if (e.response == null) return const Left(NetworkFailure());
+      return const Left(failure);
+    } catch (_) {
+      return const Left(failure);
     }
   }
 

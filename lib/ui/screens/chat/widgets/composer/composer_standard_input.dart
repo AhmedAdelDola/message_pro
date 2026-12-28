@@ -138,6 +138,7 @@ class ComposerStandardInput extends StatelessWidget {
                 child: TextField(
                   controller: controller,
                   focusNode: focusNode,
+                  onTapOutside: (_) => focusNode.unfocus(),
                   maxLines: null,
                   keyboardType: TextInputType.multiline,
                   style: TextStyle(fontSize: 14, color: textPrimary),

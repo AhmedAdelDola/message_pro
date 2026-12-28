@@ -26,6 +26,7 @@ class MessageBubble extends StatelessWidget {
   final ValueChanged<int>? onScrollToMessage;
   final String? channel;
   final User? currentUser;
+  final ValueChanged<Message>? onForward;
   final ValueChanged<Message>? onEditMessage;
   final ValueChanged<Message>? onDeleteMessage;
   final void Function(Message message, String emoji)? onReact;
@@ -45,6 +46,7 @@ class MessageBubble extends StatelessWidget {
     this.onRetry,
     this.repliedMessage,
     this.onReply,
+    this.onForward,
     this.onScrollToMessage,
     this.channel,
     this.currentUser,
@@ -103,6 +105,7 @@ class MessageBubble extends StatelessWidget {
               message: message,
               currentUser: currentUser,
               onReply: onReply,
+              onForward: onForward,
               onEditMessage: onEditMessage,
               onDeleteMessage: onDeleteMessage,
               onReact: onReact,

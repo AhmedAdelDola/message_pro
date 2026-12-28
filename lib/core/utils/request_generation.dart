@@ -2,6 +2,8 @@
 class RequestGeneration {
   int _value = 0;
 
+  int get current => _value;
+
   int begin() => ++_value;
 
   /// Invalidates all requests already in flight.

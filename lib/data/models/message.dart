@@ -607,6 +607,11 @@ class Message {
 
   bool get canReact => !isDeleted && messageActions.canReact;
 
+  bool get canForward =>
+      messageActions.canForward && id > 0 && (isIncoming || isOutgoing) &&
+      !isFailed && !isSending && !isDeleted && !isTemplate &&
+      (cleanContent.trim().isNotEmpty || attachments.isNotEmpty);
+
   bool get isDeleted {
     return contentAttributes['deleted'] == true ||
         additionalAttributes['deleted'] == true;

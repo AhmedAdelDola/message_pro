@@ -271,6 +271,9 @@ class Inbox {
   final int id;
   final String name;
   final String channelType;
+  final String? provider;
+  bool get isWhatsAppQr => channelType == 'Channel::WhatsappBrowser' ||
+      (channelType == 'Channel::Api' && provider == 'waha_browser_whatsapp');
   final String? avatarUrl;
   final String? phoneNumber;
 
@@ -278,6 +281,7 @@ class Inbox {
     required this.id,
     required this.name,
     required this.channelType,
+    this.provider,
     this.avatarUrl,
     this.phoneNumber,
   });
@@ -288,6 +292,10 @@ class Inbox {
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
       name: json['name']?.toString() ?? '',
       channelType: json['channel_type']?.toString() ?? 'Channel::WebWidget',
+      provider: json['provider']?.toString() ??
+          (json['additional_attributes'] is Map
+              ? json['additional_attributes']['provider']?.toString()
+              : null),
       avatarUrl: json['avatar_url']?.toString(),
       phoneNumber: (rawPhone != null && rawPhone.isNotEmpty) ? rawPhone : null,
     );

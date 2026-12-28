@@ -28,6 +28,10 @@ class Unauthenticated extends AuthState {
   const Unauthenticated();
 }
 
+class SessionExpired extends Unauthenticated {
+  const SessionExpired();
+}
+
 class AuthError extends AuthState {
   final String message;
   const AuthError(this.message);

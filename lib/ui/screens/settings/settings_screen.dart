@@ -11,6 +11,7 @@ import 'appearance_screen.dart';
 import 'language_screen.dart';
 import 'change_password_screen.dart';
 import 'notification_settings_screen.dart';
+import 'calls_settings_screen.dart';
 import 'widgets/settings_row.dart';
 import 'widgets/settings_user_profile_tile.dart';
 import 'widgets/availability_picker_modal.dart';
@@ -217,6 +218,22 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const NotificationSettingsScreen()),
+                    );
+                  },
+                ),
+
+                SettingsRow(
+                  icon: Icon(Icons.call_outlined, color: textSecondary, size: 20),
+                  iconBg: iconBg,
+                  borderColor: borderColor,
+                  title: isArabic ? 'إعدادات المكالمات' : 'Calls Settings',
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: const Color(0xFF80838D),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const CallsSettingsScreen()),
                     );
                   },
                 ),

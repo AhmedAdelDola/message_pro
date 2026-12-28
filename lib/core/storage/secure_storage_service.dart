@@ -141,6 +141,21 @@ class SecureStorageService {
     }
   }
 
+  /// Expiry is local. Keep unrelated secure preferences, including SIM consent.
+  Future<void> clearSession() async {
+    _cachedAccountId = null;
+    _cachedAuthHeaders = null;
+    _cachedPubSubToken = null;
+    _cachedUserData = null;
+    await Future.wait([
+      for (final key in [_keyAccessToken, _keyClient, _keyUid, _keyPubSubToken, _keyUserData])
+        _secureStorage.delete(key: key),
+      SharedPreferences.getInstance().then((prefs) async {
+        await prefs.remove(_keyAccountId);
+      }),
+    ]);
+  }
+
   Future<void> clearAll() async {
     _cachedAccountId = null;
     _cachedAuthHeaders = null;

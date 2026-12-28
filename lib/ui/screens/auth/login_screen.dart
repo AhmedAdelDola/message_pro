@@ -32,6 +32,9 @@ class _LoginScreenState extends State<LoginScreen> {
   static const String _googleWebClientId =
       '547711081497-r275qot546as6q3b86km8p594mfejhmg.apps.googleusercontent.com';
 
+  static const String _googleIosClientId =
+      '547711081497-hkg90o2gfo8p187ne4drd7kf5l2u192h.apps.googleusercontent.com';
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -60,7 +63,11 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!_isGoogleInitialized) {
         await GoogleSignIn.instance.initialize(
           serverClientId: _googleWebClientId,
-          clientId: kIsWeb ? _googleWebClientId : null,
+          clientId: kIsWeb
+              ? _googleWebClientId
+              : defaultTargetPlatform == TargetPlatform.iOS
+                  ? _googleIosClientId
+                  : null,
         );
         _isGoogleInitialized = true;
       }
@@ -90,30 +97,31 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) return;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Google Sign-In (${e.code}): ${e.description ?? ""}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Google Sign-In Error: $e'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
+      _showGoogleError(
+        configuration: e.code == GoogleSignInExceptionCode.clientConfigurationError,
+      );
+    } catch (_) {
+      _showGoogleError();
     } finally {
       if (mounted) {
         setState(() => _isGoogleLoading = false);
       }
     }
+  }
+
+  void _showGoogleError({bool configuration = false}) {
+    if (!mounted) return;
+    final arabic = context.read<SettingsCubit>().state.locale.languageCode == 'ar';
+    final message = configuration
+        ? (arabic
+            ? 'تسجيل الدخول بجوجل غير مهيأ في هذه النسخة. استخدم البريد الإلكتروني وكلمة المرور.'
+            : 'Google sign-in is not configured in this version. Use your email and password.')
+        : (arabic
+            ? 'تعذر تسجيل الدخول بجوجل. حاول مرة أخرى أو استخدم البريد الإلكتروني.'
+            : 'Google sign-in failed. Try again or sign in with your email.');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: Colors.red),
+    );
   }
 
   @override

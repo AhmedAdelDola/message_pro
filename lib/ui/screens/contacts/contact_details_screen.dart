@@ -384,7 +384,12 @@ class _ContactDetailsContentState extends State<_ContactDetailsContent> {
                     ),
 
                     // 1: Calls
-                    ContactCallsTabView(isDark: isDark, isArabic: isArabic),
+                    ContactCallsTabView(
+                      isDark: isDark,
+                      isArabic: isArabic,
+                      contactId: state.contact.id,
+                      phoneNumber: state.contact.phoneNumber,
+                    ),
 
                     // 2: AI Activity
                     ContactAiActivityTabView(

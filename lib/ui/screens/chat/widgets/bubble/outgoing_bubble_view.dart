@@ -134,6 +134,23 @@ class OutgoingBubbleView extends StatelessWidget {
                             ],
                           ),
                         ] else ...[
+                          if (message.contentAttributes['forwarded'] == true)
+                            Padding(
+                              padding: isEdgeToEdge
+                                  ? const EdgeInsets.fromLTRB(12, 8, 12, 4)
+                                  : const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.forward_rounded, size: 15, color: Colors.white70),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isArabic ? 'مُعاد توجيهها' : 'Forwarded',
+                                    style: const TextStyle(fontSize: 12, color: Colors.white70),
+                                  ),
+                                ],
+                              ),
+                            ),
                           // Quoted Reply Preview
                           if (repliedMessage != null ||
                               message.inReplyToId != null)

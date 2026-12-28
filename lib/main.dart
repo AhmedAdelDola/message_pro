@@ -22,10 +22,10 @@ import 'core/services/sound_service.dart';
 import 'core/services/performance_service.dart';
 import 'core/storage/local_cache_service.dart';
 import 'ui/widgets/connectivity_banner.dart';
+import 'ui/widgets/session_guard.dart';
 import 'logic/auth/auth_cubit.dart';
 import 'logic/conversation/conversation_cubit.dart';
 import 'logic/notification/notification_cubit.dart';
-import 'logic/calls/calls_cubit.dart';
 import 'logic/settings/settings_cubit.dart';
 import 'logic/settings/settings_state.dart';
 import 'logic/shorebird/shorebird_cubit.dart';
@@ -145,7 +145,6 @@ class _MessageProAppState extends State<MessageProApp>
         BlocProvider<AuthCubit>(create: (_) => sl<AuthCubit>()),
         BlocProvider<ConversationCubit>(create: (_) => sl<ConversationCubit>()),
         BlocProvider<NotificationCubit>(create: (_) => sl<NotificationCubit>()),
-        BlocProvider<CallsCubit>(create: (_) => sl<CallsCubit>()),
         BlocProvider<ShorebirdCubit>(create: (_) => sl<ShorebirdCubit>()),
         BlocProvider<ContactsCubit>(
           create: (_) => sl<ContactsCubit>()..fetchContacts(),
@@ -177,11 +176,14 @@ class _MessageProAppState extends State<MessageProApp>
                   GlobalCupertinoLocalizations.delegate,
                 ],
                 builder: (context, navChild) {
-                  return Column(
-                    children: [
-                      ConnectivityBanner(service: sl<NetworkStatusService>()),
-                      Expanded(child: navChild ?? const SizedBox.shrink()),
-                    ],
+                  return SessionGuard(
+                    navigatorKey: PushNotificationService.navigatorKey,
+                    child: Column(
+                      children: [
+                        ConnectivityBanner(service: sl<NetworkStatusService>()),
+                        Expanded(child: navChild ?? const SizedBox.shrink()),
+                      ],
+                    ),
                   );
                 },
                 home: child,
