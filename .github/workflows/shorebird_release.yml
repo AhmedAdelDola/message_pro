@@ -12,6 +12,7 @@ on:
           - ios
           - android
           - both
+          - check-ios
   push:
     branches:
       - main
@@ -30,6 +31,55 @@ jobs:
     steps:
       - name: Confirm Ready
         run: echo "Shorebird Release workflow is active and ready. Trigger via 'Run workflow'."
+
+  verify-testflight:
+    name: Check TestFlight processing only
+    if: github.event_name == 'workflow_dispatch' && inputs.platform == 'check-ios'
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 10
+    steps:
+      - name: Read App Store Connect build status
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          node <<'NODE'
+          const {sign} = require('node:crypto');
+          const {KEY_ID, ISSUER, KEY} = process.env;
+          let raw = KEY.trim().replace(/^["']|["']$/g, '').replace(/\\n/g,'\n');
+          if (!raw.includes('-----BEGIN') && Buffer.from(raw,'base64').toString().includes('-----BEGIN')) raw = Buffer.from(raw,'base64').toString();
+          const body = raw.replace(/-----[^-]+-----/g,'').replace(/\s/g,'');
+          const pem = '-----BEGIN PRIVATE KEY-----\n' + body.match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----';
+          const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
+          const now = Math.floor(Date.now()/1000);
+          const input = encode({alg:'ES256',kid:KEY_ID.trim(),typ:'JWT'})+'.'+encode({iss:ISSUER.trim(),iat:now-5,exp:now+660,aud:'appstoreconnect-v1'});
+          const jwt = input+'.'+sign('sha256',Buffer.from(input),{key:pem,dsaEncoding:'ieee-p1363'}).toString('base64url');
+          async function read(path) {
+            const r = await fetch('https://api.appstoreconnect.apple.com/v1/'+path,{headers:{Authorization:'Bearer '+jwt},redirect:'error'});
+            if(!r.ok) throw Error('App Store Connect HTTP '+r.status);
+            return r.json();
+          }
+          (async()=>{
+            const {data:apps}=await read('apps?filter[bundleId]=com.message.pro.com');
+            if(apps.length!==1) throw Error('App not found');
+            console.log('TestFlight https://appstoreconnect.apple.com/apps/'+apps[0].id+'/testflight/ios');
+            for(let i=0;i<16;i++){
+              const result=await read('builds?filter[app]='+apps[0].id+'&filter[version]=53&include=preReleaseVersion,buildBetaDetail');
+              const build=result.data.find(b=>result.included?.some(v=>v.type==='preReleaseVersions' && v.id===b.relationships.preReleaseVersion.data.id && v.attributes.version==='1.0.29' && v.attributes.platform==='IOS'));
+              if(build){
+                const beta=result.included.find(b=>b.type==='buildBetaDetails' && b.id===build.relationships.buildBetaDetail.data?.id);
+                const state=build.attributes.processingState;
+                console.log('Message Pro 1.0.29 (53)',state,beta?.attributes.internalBuildState,beta?.attributes.externalBuildState);
+                if(state==='VALID') return;
+                if(state!=='PROCESSING') throw Error('Processing failed');
+              }
+              await new Promise(resolve=>setTimeout(resolve,30000));
+            }
+            throw Error('Processing not yet confirmed');
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          NODE
 
   release-ios:
     name: Build Shorebird iOS Release
