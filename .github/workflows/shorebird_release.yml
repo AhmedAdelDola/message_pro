@@ -34,11 +34,17 @@ jobs:
   release-ios:
     name: Build Shorebird iOS Release
     if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'ios' || inputs.platform == 'both')
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Select Xcode 26 for App Store Connect
+        run: |
+          XCODE=$(python3 -c 'import glob,re; print(max((p for p in glob.glob("/Applications/Xcode_26*.app") if re.fullmatch(r"/Applications/Xcode_26(\.[0-9]+)*\.app",p)),key=lambda p:tuple(map(int,re.findall(r"[0-9]+",p)))))')
+          sudo xcode-select --switch "$XCODE/Contents/Developer"
+          xcodebuild -version
 
       - name: Setup Shorebird
         uses: shorebirdtech/setup-shorebird@v1
