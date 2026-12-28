@@ -51,7 +51,7 @@ class CallAccess {
         modes = raw
             .whereType<String>()
             .map((m) => m.trim().toLowerCase())
-            .where((m) => m == 'advanced' || m == 'standard')
+            .where((m) => m == 'advanced' || m == 'standard' || m == 'ios_standard')
             .toSet();
       }
     }
@@ -193,7 +193,8 @@ class SimCall {
   final DateTime at;
   final DateTime? observedAt;
 
-  bool get isStandard => mode == 'standard';
+  bool get isIOSStandard => mode == 'ios_standard';
+  bool get isStandard => mode == 'standard' || isIOSStandard;
   bool get isIncoming => direction == 'incoming';
   bool get isOutgoing => !isIncoming;
   bool get isProbable => isIncoming
@@ -252,6 +253,10 @@ class SimCall {
   String? get outcome => outcomeLabel(isArabic: true);
 
   String? outcomeLabel({required bool isArabic}) {
+    if (isIOSStandard) {
+      if (reason == 'handoff_failed') return isArabic ? 'فشل البدء' : 'Failed to start';
+      return isArabic ? 'محاولة اتصال • غير مؤكدة' : 'Attempt • unconfirmed';
+    }
     if (isIncoming) {
       if (lifecycle == 'ringing') return isArabic ? 'يرن الآن' : 'Ringing';
       switch (serverOutcome) {
@@ -304,6 +309,7 @@ class SimCall {
 
   /// Duration text keeping Advanced (ms) and Standard (seconds) strictly distinct.
   String? get formattedDuration {
+    if (isIOSStandard) return null;
     if (isStandard) {
       final sec = observedDurationSeconds;
       if (sec == null) return null;

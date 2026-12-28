@@ -17,6 +17,7 @@ import '../../logic/notification/notification_cubit.dart';
 import '../../logic/calls/calls_cubit.dart';
 import '../../logic/calls/advanced_dialer.dart';
 import '../../logic/calls/sim_sync.dart';
+import '../../logic/calls/ios_standard.dart';
 import '../../data/repositories/sim_calls_repository.dart';
 import '../../data/models/sim_call.dart';
 import '../../logic/settings/settings_cubit.dart';
@@ -102,6 +103,10 @@ Future<void> initDI() async {
     if (isAndroid) {
       final dialer = AndroidDialer(scope);
       return CallsCubit(api, dialer, SimSync(api, dialer, scope.key), scope, contact);
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      final ios = IOSStandard(scope, api);
+      return CallsCubit(api, ios, SimSync(api, ios, scope.key), scope, contact);
     }
     const noop = NoopWorkDialer();
     return CallsCubit(api, noop, SimSync(api, noop, scope.key), scope, contact);

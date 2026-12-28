@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'widgets/call_day_group.dart';
+import 'ios_work_call.dart';
+import 'ios_diagnostics.dart';
 import 'widgets/call_details_sheet.dart';
 import 'widgets/call_filters.dart';
 import 'widgets/call_formatters.dart';
@@ -154,7 +156,7 @@ class _HistoryState extends State<_History> with WidgetsBindingObserver {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) =>
-          CallFilters(cubit.filters, datesOnly: cubit.contact != null),
+          CallFilters(cubit.filters, datesOnly: cubit.contact != null, iosEnabled: cubit.state.access?.modes.contains('ios_standard') == true),
     );
     if (result != null && mounted) {
       cubit.filters = result;
@@ -224,6 +226,12 @@ class _HistoryState extends State<_History> with WidgetsBindingObserver {
     }
     final dialer = cubit.dialer;
     final access = cubit.state.access;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      if (access?.allowed != true) throw StateError('Access denied');
+      await openIOSWorkCall(context,cubit.scope,c.contact,phone,
+          conversationId:c.conversationId,redial:true);
+      return;
+    }
     if (dialer is AndroidDialer) {
       final isDefault = await dialer.isDefault();
       if (c.contact > 0 && access != null && access.allowed) {
@@ -447,6 +455,16 @@ class _HistoryState extends State<_History> with WidgetsBindingObserver {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (defaultTargetPlatform == TargetPlatform.iOS)
+                              IconButton(
+                                tooltip: isArabic ? 'تشخيص المحاولات' : 'Attempt diagnostics',
+                                icon: const Icon(Icons.monitor_heart_outlined),
+                                onPressed: () {
+                                  final scope = cubit.scope;
+                                  Navigator.of(context).push(MaterialPageRoute(
+                                    builder: (_) => IOSDiagnostics(scope)));
+                                },
+                              ),
                             // IconButton(
                             //   tooltip: 'لوحة الأرقام',
                             //   icon: Icon(

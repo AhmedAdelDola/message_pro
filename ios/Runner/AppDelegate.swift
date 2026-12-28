@@ -6,6 +6,7 @@ import FirebaseMessaging
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let iosCalls = IOSStandardCalls()
   private static let apnsErrorKey = "apns_last_error"
   private static let apnsTokenLenKey = "apns_last_token_len"
 
@@ -44,6 +45,7 @@ import FirebaseMessaging
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    iosCalls.register(engineBridge.applicationRegistrar.messenger())
     let channel = FlutterMethodChannel(
       name: "com.message.pro.com/apns_diagnostics",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()

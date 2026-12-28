@@ -261,7 +261,9 @@ class CallsActiveFilterBar extends StatelessWidget {
     } else if (filters['connection_status'] == 'unknown') {
       parts.add(isArabic ? 'الحالة: غير مؤكدة' : 'Status: Unconfirmed');
     }
-    if (filters['mode'] == 'standard') {
+    if (filters['mode'] == 'ios_standard') {
+      parts.add('iOS Standard');
+    } else if (filters['mode'] == 'standard') {
       parts.add(isArabic ? 'الوضع: قياسي' : 'Mode: Standard');
     } else if (filters['mode'] == 'advanced') {
       parts.add(isArabic ? 'الوضع: متقدم' : 'Mode: Advanced');

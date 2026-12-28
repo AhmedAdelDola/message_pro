@@ -28,7 +28,8 @@ class CallDates {
 class CallFilters extends StatefulWidget {
   final Json initial;
   final bool datesOnly;
-  const CallFilters(this.initial, {super.key, this.datesOnly = false});
+  final bool iosEnabled;
+  const CallFilters(this.initial, {super.key, this.datesOnly = false, this.iosEnabled = false});
   @override
   State<CallFilters> createState() => _CallFiltersState();
 }
@@ -142,6 +143,7 @@ class _CallFiltersState extends State<CallFilters> {
                       children: [
                         for (final item in <String, String>{
                           '': isArabic ? 'الكل' : 'All',
+                          if (widget.iosEnabled) 'ios_standard': 'iOS Standard',
                           'advanced': isArabic
                               ? 'متقدم (Advanced)'
                               : 'Advanced',

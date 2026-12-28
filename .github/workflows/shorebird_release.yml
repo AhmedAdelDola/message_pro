@@ -66,12 +66,12 @@ jobs:
             if(apps.length!==1) throw Error('App not found');
             console.log('TestFlight https://appstoreconnect.apple.com/apps/'+apps[0].id+'/testflight/ios');
             for(let i=0;i<16;i++){
-              const result=await read('builds?filter[app]='+apps[0].id+'&filter[version]=53&include=preReleaseVersion,buildBetaDetail');
+              const result=await read('builds?filter[app]='+apps[0].id+'&filter[version]=54&include=preReleaseVersion,buildBetaDetail');
               const build=result.data.find(b=>result.included?.some(v=>v.type==='preReleaseVersions' && v.id===b.relationships.preReleaseVersion.data.id && v.attributes.version==='1.0.29' && v.attributes.platform==='IOS'));
               if(build){
                 const beta=result.included.find(b=>b.type==='buildBetaDetails' && b.id===build.relationships.buildBetaDetail.data?.id);
                 const state=build.attributes.processingState;
-                console.log('Message Pro 1.0.29 (53)',state,beta?.attributes.internalBuildState,beta?.attributes.externalBuildState);
+                console.log('Message Pro 1.0.29 (54)',state,beta?.attributes.internalBuildState,beta?.attributes.externalBuildState);
                 if(state==='VALID') return;
                 if(state!=='PROCESSING') throw Error('Processing failed');
               }
@@ -95,6 +95,12 @@ jobs:
           XCODE=$(python3 -c 'import glob,re; print(max((p for p in glob.glob("/Applications/Xcode_26*.app") if re.fullmatch(r"/Applications/Xcode_26(\.[0-9]+)*\.app",p)),key=lambda p:tuple(map(int,re.findall(r"[0-9]+",p)))))')
           sudo xcode-select --switch "$XCODE/Contents/Developer"
           xcodebuild -version
+
+      - name: Verify iOS call observation
+        run: |
+          xcrun swiftc -frontend -parse ios/Runner/IOSStandardCalls.swift
+          xcrun swiftc ios/Runner/IOSCallObservation.swift tool/test_ios_observation.swift -o "$RUNNER_TEMP/check_calls"
+          "$RUNNER_TEMP/check_calls"
 
       - name: Setup Shorebird
         uses: shorebirdtech/setup-shorebird@v1

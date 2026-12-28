@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../calls/ios_work_call.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -1058,18 +1058,14 @@ class _ChatScreenContentState extends State<_ChatScreenContent>
     if (_allowedScope != scope.key) return;
     _placing = true;
     try {
-      if (defaultTargetPlatform != TargetPlatform.android) {
-        final allowed = await SimCallsRepository(scope, sl(), sl()).authorize();
-        if (!mounted || !allowed || _allowedScope != scope.key) return;
-        final uri = Uri(scheme: 'tel', path: phone);
-        final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-        if (!ok && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('تعذّر فتح تطبيق الهاتف')),
-          );
-        }
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final conversation = widget.conversation;
+        await openIOSWorkCall(context, scope, _contact.id, phone,
+          conversationId: conversation.contact.id == _contact.id
+              ? conversation.displayId ?? conversation.id : null);
         return;
       }
+      if (defaultTargetPlatform != TargetPlatform.android) return;
       final api = SimCallsRepository(scope, sl(), sl());
       bool allowed = false;
       Set<String> modes = const {};

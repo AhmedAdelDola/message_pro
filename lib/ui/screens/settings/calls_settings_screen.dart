@@ -7,6 +7,7 @@ import '../../../logic/auth/auth_cubit.dart';
 import '../../../logic/calls/advanced_dialer.dart';
 import '../../widgets/app_bar_progress_bar.dart';
 import 'widgets/incoming_work_line_section.dart';
+import '../calls/ios_diagnostics.dart';
 
 import '../../../core/di/injection_container.dart';
 import '../../../data/repositories/sim_calls_repository.dart';
@@ -17,6 +18,10 @@ class CallsSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = context.select((AuthCubit c) => c.currentUser);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && user != null) {
+      final scope = CallScope(user.accountId, user.id);
+      return IOSDiagnostics(scope, key: ValueKey(scope.key));
+    }
     if (kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android ||
         user == null) {

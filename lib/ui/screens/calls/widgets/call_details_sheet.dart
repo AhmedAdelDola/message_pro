@@ -97,7 +97,7 @@ class CallDetailsSheet extends StatelessWidget {
               ),
               CallDetailRow(
                 label: isArabic ? 'الوضع' : 'Mode',
-                value: call.isStandard
+                value: call.isIOSStandard ? 'iOS Standard' : call.isStandard
                     ? (isArabic ? 'قياسي (Standard)' : 'Standard')
                     : (isArabic ? 'متقدم (Advanced)' : 'Advanced'),
                 borderColor: borderColor,
